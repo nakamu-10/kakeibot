@@ -1,5 +1,5 @@
 import type { Category, Entry } from './types';
-import { parentName } from './category';
+import { parentName, savingNames } from './category';
 import { daysInMonth, yen } from './util';
 
 const WARN_RATIOS = [1, 0.9, 0.8];
@@ -11,11 +11,11 @@ export function budgetLine(spent: number, budget: number, name = ''): string {
   const prefix = name ? `${name}の` : '';
   if (spent > budget) {
     // 切り捨てると ¥1 超えただけでも「100% 使用」になり、超えたように見えない
-    const over = Math.ceil((spent / budget) * 100);
+    const over = Math.ceil((spent * 100) / budget);
     return `${prefix}予算を ${yen(spent - budget)} 超えています（${over}% 使用）`;
   }
   // 四捨五入だと 79.6% が「80%」と出て、まだ8割に届いていないのに届いたように見える
-  const percent = Math.floor((spent / budget) * 100);
+  const percent = Math.floor((spent * 100) / budget);
   return `${prefix}予算残り ${yen(budget - spent)}（${percent}% 使用）`;
 }
 
@@ -26,13 +26,16 @@ export function budgetLine(spent: number, budget: number, name = ''): string {
 export function spendingDelta(
   after: Spending[],
   before: Spending[],
-  cats: Pick<Category, 'id' | 'name' | 'parentId' | 'saving'>[],
+  cats: Pick<Category, 'id' | 'name' | 'type' | 'parentId' | 'saving'>[],
 ): { byGroup: Map<string, number>; total: number } {
+  // 収入に同じ名前のカテゴリがあっても、支出の親を引く
+  const expenseCats = cats.filter((c) => c.type === 'expense');
+  const saving = savingNames(expenseCats);
   const byGroup = new Map<string, number>();
   let total = 0;
   const add = (e: Spending, sign: number) => {
-    if (e.type !== 'expense' || cats.find((c) => c.name === e.category)?.saving) return;
-    const group = parentName(cats, e.category) ?? e.category;
+    if (e.type !== 'expense' || saving.has(e.category)) return;
+    const group = parentName(expenseCats, e.category) ?? e.category;
     byGroup.set(group, (byGroup.get(group) ?? 0) + sign * e.amount);
     total += sign * e.amount;
   };

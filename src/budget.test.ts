@@ -18,6 +18,11 @@ describe('budgetLine', () => {
     expect(budgetLine(32000, 30000, '食費')).toBe('食費の予算を ¥2,000 超えています（107% 使用）');
   });
 
+  it('割り切れる額で、小数の誤差で1%ずれない', () => {
+    expect(budgetLine(33000, 30000, '食費')).toContain('（110% 使用）');
+    expect(budgetLine(8700, 30000, '食費')).toContain('（29% 使用）');
+  });
+
   it('少しでも超えたら、101%と切り上げて出す', () => {
     expect(budgetLine(30001, 30000, '食費')).toBe('食費の予算を ¥1 超えています（101% 使用）');
   });
@@ -82,7 +87,10 @@ describe('spendingDelta', () => {
     { id: 3, name: '自炊', parentId: 1, saving: false },
     { id: 4, name: '交通費', parentId: 0, saving: false },
     { id: 5, name: '貯金', parentId: 0, saving: true },
-  ];
+    { id: 6, name: '投資', parentId: 0, saving: true },
+    { id: 7, name: 'NISA', parentId: 6, saving: false },
+    { id: 8, name: '外食', parentId: 0, saving: false, type: 'income' as const },
+  ].map((c) => ({ type: 'expense' as const, ...c }));
   const expense = (category: string, amount: number) => ({ type: 'expense' as const, category, amount });
 
   it('新しい記録を親カテゴリでまとめて足す', () => {
@@ -99,6 +107,15 @@ describe('spendingDelta', () => {
     );
     expect(Object.fromEntries(d.byGroup)).toEqual({ 食費: 800 });
     expect(d.total).toBe(800);
+  });
+
+  it('貯金・投資の親の子も支出に数えない', () => {
+    const d = spendingDelta([expense('NISA', 10000), expense('外食', 500)], [], cats);
+    expect(d.total).toBe(500);
+  });
+
+  it('NISA から外食へ移したら、月の支出が増える', () => {
+    expect(spendingDelta([expense('外食', 3000)], [expense('NISA', 3000)], cats).total).toBe(3000);
   });
 
   it('金額を直したら差だけ足す', () => {
