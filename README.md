@@ -1,26 +1,57 @@
 # LINE家計簿ボット
 
-LINEに「ランチ 800」と送るだけで記録できる家計簿ボット。レシートの写真を送るとAI（Gemini）が読み取ります。
-Cloudflare Workers + D1 で動き、グラフ・履歴・設定はLIFF画面（LINE内で開くWebページ）で見ます。
+LINEに「ランチ 800」と送るか、レシートの写真を送るだけで記録できる家計簿ボットです。グラフ・履歴・設定はLINEの中で開くLIFF画面で見ます。Claude などの AI アプリにつなぐと、記録をもとにお金の相談ができます。
 
-## できること（v0.1）
+家計簿を付けたいのに続かない人のために作っています。いちばんの目標は記入の手間を0にすることです。
 
-| 機能         | 内容                                                                                                                                                   |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| テキスト入力 | 「ランチ 800」「スーパー 2,480」「800 ランチ」「食費 800」「趣味 ガンプラ 3000」                                                                       |
-| 収入         | 「+給料 50000」「収入 バイト 30000」「バイト代 42000」                                                                                                 |
-| 日付指定     | 「昨日 ランチ 800」「おととい …」「11/20 本 1200」                                                                                                     |
-| まとめて記録 | 改行して1行に1件ずつ送ると、まとめて記録（日付だけの行は次の行からの日付）                                                                             |
-| レシート読取 | 写真を送るとAIが店名・合計・日付・カテゴリを判定して記録                                                                                               |
-| 記録後の操作 | クイックリプライで「取り消す」「カテゴリ変更」「今月」「レシート撮影」「グラフ」                                                                       |
-| コマンド     | 今月 / 先月 / 予算 50000 / 予算 / 取り消し / カテゴリ / グラフ / 収入 / 通知オン / 通知オフ / ヘルプ                                                   |
-| 記録忘れ通知 | オンにすると、その日まだ記録していない夜9時に LINE で知らせる（最初はオフ）                                                                            |
-| LIFF画面     | 月の収支・予算残り、日別グラフ、カテゴリ別グラフ、6か月推移、月比較、履歴の追加・編集・削除、予算設定、カテゴリ追加・編集・並び替え・削除、CSV書き出し |
-| シフト収入   | Google カレンダーのシフトから、給料日ごとの入金予定・月の勤務・年間の支給額を計算（LIFF の `/app/shift`）                                              |
+Cloudflare Workers + D1 + TypeScript で動きます。レシートの読み取りには Gemini API の無料枠を使います。
+
+<p>
+  <img src="docs/images/talk.png" width="360" alt="トーク：「カフェ 360円」と送ると「記録しました ✓」と返り、「今月」と送ると月の収支が返る">
+</p>
+
+<p>
+  <img src="docs/images/home.png" width="240" alt="ホーム：この月の支出・収入・予算の残りと、日ごとの支出のグラフ">
+  <img src="docs/images/trend.png" width="240" alt="推移：この半年の支出と収入のグラフと、月ごとの比較">
+  <img src="docs/images/shift.png" width="240" alt="シフト収入：この月の入金予定と、バイト先ごとの働いた分">
+</p>
+
+LIFF 画面の数字は手元で見るためのプレビュー（`node scripts/preview.mjs`）の架空のデータです。
+
+## 特徴
+
+- アプリを開かずに、LINEのトークに送るだけで記録できます。何行かまとめて送ることも、レシートを撮って送ることもできます。
+- 給料・仕送り・固定費は決まった日の朝に自動で記録されます。
+- 外の AI アプリ（Claude・Gemini・Muse）から、「今月コンビニでいくら使った？」と聞いたり、記録を足したりできます。AI が加えた変更は、1回の依頼ごとに元に戻せます。
+- 予算の8割・9割・10割を超えたとき、記録していない日の夜、給料日、月末に LINE で知らせます。
+
+## できること
+
+| 機能             | 内容                                                                                                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| テキスト入力     | 「ランチ 800」「スーパー 2,480」「800 ランチ」「食費 800」「趣味 ガンプラ 3000」                                                                                        |
+| 収入             | 「+給料 50000」「収入 バイト 30000」「バイト代 42000」                                                                                                                  |
+| 日付指定         | 「昨日 ランチ 800」「おととい …」「11/20 本 1200」                                                                                                                      |
+| まとめて記録     | 改行して1行に1件ずつ送ると、まとめて記録（日付だけの行は次の行からの日付）                                                                                              |
+| レシート読取     | 写真を送るとAIが店名・合計・日付・カテゴリを判定して記録                                                                                                                |
+| 記録の返信       | カテゴリの予算の残りを添える。予算の8割・9割・10割を超えたら、別の吹き出しで知らせる                                                                                    |
+| ボタン           | どの返信にも、クイックリプライの左端に「グラフ」「レシート撮影」を付ける。記録のあとは「取り消す」「カテゴリ変更」も出す                                                |
+| コマンド         | 今月 / 先月 / 予算 50000 / 予算 食費 30000 / 予算 / 取り消し / カテゴリ / グラフ / 収入 / 通知オン / 通知オフ / ヘルプ                                                  |
+| カテゴリ         | 親と子の2段。キーワードで自動判定。「貯金・投資」の印を付けたカテゴリは支出に数えず、別に出す                                                                           |
+| 予算             | 月の予算と、親カテゴリごとの予算                                                                                                                                        |
+| 固定費・サブスク | 登録、記録からの候補探し。「自動で記録する」にしたものは、払う日の朝に記録する                                                                                          |
+| 目標             | 金額・期限・今の額。期限までの毎月の額と、今のペースで届く月を出す                                                                                                      |
+| 資産             | 口座（預金・NISA・iDeCo・証券・暗号資産・借金など）ごとの月の残高、純資産・分け方・推移。月末に残高の入力を知らせる                                                     |
+| シフト収入       | Google カレンダーのシフトから、給料日ごとの入金予定・月の勤務・年間の支給額を計算。給料日・仕送りの日の朝に記録する（LIFF の `/app/shift`）                             |
+| 記録忘れ通知     | オンにすると、その日まだ記録していない夜9時に LINE で知らせる（最初はオフ）                                                                                             |
+| LIFF画面         | 月の収支・予算残り、日別・カテゴリ別のグラフ、6か月推移、月比較、履歴の追加・編集・削除、予算・カテゴリ・固定費・目標・資産の設定、AI による変更の取り消し、CSV書き出し |
+| AI（MCP）        | 下の「外の AI から使う」                                                                                                                                                |
 
 カテゴリの自動判定はカテゴリごとの「キーワード」で行います（例：食費 ← ランチ, コンビニ, スタバ…）。設定画面から自由に編集できます。
 
 カテゴリは親と子の2段に分けられます（例：日用品 › 服・雑貨）。設定画面でカテゴリを追加するときに親を選ぶか、編集で親を変えます。トークでは「服 3000」「日用品 服 3000」のどちらでも子に記録でき、集計は親でまとめて子の内訳を出します。
+
+使えるのは個別のトークだけです。グループに入れても記録しません。
 
 ## セットアップ
 
@@ -58,7 +89,7 @@ npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN
 npx wrangler secret put GEMINI_API_KEY
 ```
 
-`wrangler.toml` の `LIFF_ID` と `LOGIN_CHANNEL_ID` を書き換えてから：
+`wrangler.toml` の `LIFF_ID` と `LOGIN_CHANNEL_ID` を書き換えてから、デプロイします。
 
 ```bash
 npm run deploy
@@ -84,6 +115,7 @@ npx wrangler d1 execute kakeibo --remote --file=migrations/0012_assets.sql
 npx wrangler d1 execute kakeibo --remote --file=migrations/0013_goal_accounts.sql
 npx wrangler d1 execute kakeibo --remote --file=migrations/0014_balance_remind.sql
 npx wrangler d1 execute kakeibo --remote --file=migrations/0015_saving.sql
+npx wrangler d1 execute kakeibo --remote --file=migrations/0016_category_budgets.sql
 npm run deploy
 ```
 
@@ -114,7 +146,7 @@ npx wrangler secret put ICAL_ENCRYPTION_KEY
 npm run deploy
 ```
 
-既存のDBには、先に「既存のDBを新しい版に合わせる」の SQL を流しておきます。
+既存のDBには先に「既存のDBを新しい版に合わせる」の SQL を流しておきます。
 
 鍵を作り直すと、登録済みのカレンダーURLが読めなくなります。そのときは設定画面でURLを貼り直してください。
 
@@ -150,7 +182,7 @@ AI とつなげるのは、`OWNER_LINE_USER_ID` の LINE アカウントの家�
 - Claude：「設定」→「コネクタ」→「カスタムコネクタを追加」に `https://kakeibot-mcp.<サブドメイン>.workers.dev/mcp` を入れる。つなぐと許可の画面と LINE ログインが出る
 - Gemini・Muse：設定のカスタムアプリ・コネクタの追加に、同じ URL を入れる（地域やアカウントによっては、その項目がないことがある）
 - Gemini の戻り先は `https://oauth-redirect.googleusercontent.com/r/...` の形で、アカウントごとに違う。はじめてつなぐときは許可の画面が出ずに断られる。`npx wrangler tail -c mcp/wrangler.toml` を動かしたままつなぎ直すと、ログに `redirect not allowed https://oauth-redirect.googleusercontent.com/r/...` と出るので、その URL をそのまま `EXTRA_REDIRECT_URIS` に入れる（リクエストの URL に入っている `redirect_uri=` の値はエンコードされているので使わない）
-- つながらなくなったら、AI アプリでコネクタ（カスタムアプリ）を削除して、追加し直す。Gemini は、接続の解除だけだと古い登録を使い回して、許可のあとに止まることがある
+- つながらなくなったら、AI アプリでコネクタ（カスタムアプリ）を削除して、追加し直す。Gemini は接続の解除だけだと古い登録を使い回して、許可のあとに止まることがある
 
 ### できること
 
@@ -200,7 +232,8 @@ cp .dev.vars.example .dev.vars   # 中身を埋める
 npm run db:init:local
 npm run dev
 node scripts/preview.mjs          # LIFF画面を架空のデータで開く（http://localhost:8790/app）
-npm test                          # 入力解析・日付・レシートJSONのテスト
+npm test                          # テスト（vitest）
+npm run check                     # 整形・lint・knip・型・テスト・2つの Worker のバンドル。PR の前に通す
 npm run dev:mcp                   # MCP サーバー（http://localhost:8791）。mcp/.dev.vars に LOGIN_CHANNEL_SECRET・OWNER_LINE_USER_ID などを書く
 RECEIPT_IMAGE=./receipt.jpg npm run try:receipt   # 本物のGemini APIでレシート画像を読む（.dev.vars の GEMINI_API_KEY を使う）
 ```
@@ -209,25 +242,47 @@ RECEIPT_IMAGE=./receipt.jpg npm run try:receipt   # 本物のGemini APIでレシ
 
 ```
 src/
-  index.ts    ルーティング（/webhook, /app, /api/*）
-  bot.ts      LINEイベント処理（テキスト・画像・ポストバック）
-  parse.ts    「ランチ 800」の解析、日付指定、初期カテゴリ
-  receipt.ts  レシート画像 → Gemini API → JSON
-  db.ts       D1 アクセス（記録・カテゴリ・予算・集計）
-  api.ts      LIFF画面用API（IDトークンで本人確認）
-  line.ts     署名検証・返信・画像取得・クイックリプライ
-  app.html    LIFF画面（Chart.js）
-  ui.css      LIFF画面で共通の見た目
-  shift.html  シフト収入のLIFF画面
-  shift/      シフト収入（計算・iCal読み込み・URLの暗号化・祝日・API）
-migrations/ 既存DB向けの移行SQL
-schema.sql    テーブル定義
-scripts/      開発用のスクリプト（Webhook の送信・画面のプレビューなど）
-mcp/          外の AI 向けの MCP サーバー（別の Worker。mcp/wrangler.toml）
+  index.ts      ルーティング（/webhook, /app, /api/*）と Cron
+  bot.ts        LINEイベント処理（テキスト・画像・ポストバック）と返信文
+  parse.ts      「ランチ 800」の解析、日付指定、初期カテゴリ
+  category.ts   カテゴリの親子と、親でまとめた集計
+  budget.ts     予算の残りと警告
+  receipt.ts    レシート画像 → Gemini API → JSON
+  db.ts         D1 アクセス（すべてここを通す）
+  api.ts        LIFF画面用API（IDトークンで本人確認）
+  line.ts       署名検証・返信・画像取得・クイックリプライ・プッシュ
+  changes.ts    AI が加えた変更の履歴と取り消し
+  fixed.ts      固定費・サブスク（fixedDaily.ts は払う日の自動記録）
+  goals.ts      貯金の目標と見通し
+  assets.ts     口座と月の残高、純資産
+  overview.ts   AI に渡す相談のまとめ
+  remind.ts     記録忘れと月末の残高の通知
+  app.html      LIFF画面（Chart.js）
+  ui.css        LIFF画面で共通の見た目
+  shift.html    シフト収入のLIFF画面
+  shift/        シフト収入（計算・iCal読み込み・URLの暗号化・祝日・給料日の記録・API）
+mcp/            外の AI 向けの MCP サーバー（別の Worker。mcp/wrangler.toml）
+migrations/     既存DB向けの移行SQL
+schema.sql      テーブル定義
+scripts/        開発用のスクリプト（Webhook の送信・画面のプレビューなど）
+docs/adr/       設計の決定（1件1ファイル）
+docs/HANDOFF.md 今の状態と次にすること
 ```
 
-## 次にやること（v0.2 候補）
+## 開発の進め方
 
-- LINEグループでの共有家計簿・割り勘精算（均等割り・傾斜割り）
-- 買い物メモ（チェックリスト共有）
-- PayPay取引履歴CSVの取り込み
+ひとりで、AI（Claude Code）と一緒に開発しています。
+
+- 決まりは `CLAUDE.md` に書いています。AI もこれに従います。
+- 設計の決定は理由とあわせて `docs/adr/` に1件ずつ残しています。
+- PR は小さく分け、CI と、作った経緯を知らない AI のレビューを通してからマージします。
+- デプロイと本番のデータの操作は、人が手で行います。
+
+## 次にやること
+
+候補は [GitHub Issues](https://github.com/nakamu-10/kakeibot/issues) と `docs/HANDOFF.md` の「次にすること」にあります。主なものは次のとおりです。
+
+- カードの利用通知メールや iPhone のショートカットからの自動記録
+- PayPay やカード明細の CSV の取り込み
+- 割り勘の立て替え（#45）と、カードの引き落とし予定（#44）
+- 週のふりかえりの通知
