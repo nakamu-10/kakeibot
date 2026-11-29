@@ -51,7 +51,8 @@ export async function handleEvent(env: Env, ev: LineEvent): Promise<void> {
   if (!ev.replyToken || !userId) return;
 
   if (ev.source.type !== 'user') {
-    await reply(env, ev.replyToken, [
+    // グループでは使えないので、画面やレシートのボタンは付けない
+    await sendReply(env, ev.replyToken, [
       text('グループでの共有家計簿は次のバージョンで対応予定です。個別トークで使ってください。'),
     ]);
     return;
@@ -114,7 +115,7 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
     ]);
   }
   if (/^(グラフ|アプリ|設定|家計簿)$/.test(t)) {
-    return reply(env, replyToken, [text(`グラフ・履歴・設定はこちら\n${liffUrl(env)}`)]);
+    return reply(env, replyToken, [text('グラフ・履歴・設定は、下の「グラフ」から開けます。')]);
   }
   if (/^(取り?消し?す?|取消|undo)$/i.test(t)) {
     const last = await repo.lastEntry(userId);
@@ -288,12 +289,12 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
   }
   if (action === 'cat') {
     const cats = (await repo.categories(userId)).filter((c) => c.type === entry.type && c.name !== entry.category);
-    return reply(env, replyToken, [
+    // カテゴリを選ぶ場面なので、13個の枠は全部カテゴリに使う
+    return sendReply(env, replyToken, [
       text(
         'どのカテゴリに変更しますか？',
         cats
-          // 13個までのうち2つは「グラフ」と「レシート撮影」に使う
-          .slice(0, 11)
+          .slice(0, 13)
           .map((c) => qrPostback(c.name, `action=setcat&id=${id}&c=${encodeURIComponent(c.name)}`, c.name)),
       ),
     ]);
