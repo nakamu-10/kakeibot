@@ -7,12 +7,16 @@ LINEに「ランチ 800」と送るか、レシートの写真を送るだけで
 Cloudflare Workers + D1 + TypeScript で動きます。レシートの読み取りには Gemini API の無料枠を使います。
 
 <p>
+  <img src="docs/images/talk.png" width="360" alt="トーク：「カフェ 360円」と送ると「記録しました ✓」と返り、「今月」と送ると月の収支が返る">
+</p>
+
+<p>
   <img src="docs/images/home.png" width="240" alt="ホーム：この月の支出・収入・予算の残りと、日ごとの支出のグラフ">
   <img src="docs/images/trend.png" width="240" alt="推移：この半年の支出と収入のグラフと、月ごとの比較">
   <img src="docs/images/shift.png" width="240" alt="シフト収入：この月の入金予定と、バイト先ごとの働いた分">
 </p>
 
-画面の数字は手元で見るためのプレビュー（`node scripts/preview.mjs`）の架空のデータです。
+LIFF 画面の数字は手元で見るためのプレビュー（`node scripts/preview.mjs`）の架空のデータです。
 
 ## 特徴
 
