@@ -14,7 +14,7 @@ import {
   reply as sendReply,
   showLoading,
   text,
-  withFirstQuickReply,
+  withLeadingQuickReplies,
   type LineMessage,
 } from './line';
 import { loadReport } from './shift/report';
@@ -292,8 +292,8 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
       text(
         'どのカテゴリに変更しますか？',
         cats
-          // 13個までのうち1つは「グラフ」に使う
-          .slice(0, 12)
+          // 13個までのうち2つは「グラフ」と「レシート撮影」に使う
+          .slice(0, 11)
           .map((c) => qrPostback(c.name, `action=setcat&id=${id}&c=${encodeURIComponent(c.name)}`, c.name)),
       ),
     ]);
@@ -433,7 +433,6 @@ async function replyRecorded(
       qrPostback('取り消す', `action=undo&id=${e.id}`, '取り消す'),
       qrPostback('カテゴリ変更', `action=cat&id=${e.id}`, 'カテゴリ変更'),
       qrMessage('今月'),
-      qrCamera(),
     ]),
   );
 }
@@ -493,11 +492,11 @@ function describe(e: Entry): string {
   return `${datePart}[${e.category}] ${what ? what + ' ' : ''}${sign}${yen(e.amount)}`;
 }
 
-/** クイックリプライは最新の返信にしか出ないので、どの返信にも画面を開く「グラフ」を左端に付ける */
+/** クイックリプライは最新の返信にしか出ないので、どの返信にも「グラフ」と「レシート撮影」を左端に付ける */
 function reply(env: Env, replyToken: string, messages: LineMessage[]): Promise<void> {
-  return sendReply(env, replyToken, withFirstQuickReply(messages, qrUri('グラフ', liffUrl(env))));
+  return sendReply(env, replyToken, withLeadingQuickReplies(messages, [qrUri('グラフ', liffUrl(env)), qrCamera()]));
 }
 
 function defaultQuickReplies(): LineMessage[] {
-  return [qrCamera(), qrMessage('今月'), qrMessage('予算'), qrMessage('カテゴリ')];
+  return [qrMessage('今月'), qrMessage('予算'), qrMessage('カテゴリ')];
 }
