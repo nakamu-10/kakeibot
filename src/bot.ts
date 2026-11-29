@@ -1,7 +1,7 @@
 import type { Category, Env, Entry } from './types';
 import { Repo } from './db';
 import { extractDate, parseAmountOnly, parseEntry, parseLines } from './parse';
-import { budgetLine } from './budget';
+import { budgetAlert, budgetLine } from './budget';
 import { categoryTreeText, childrenOf, groupByParent, parentName } from './category';
 import { ReceiptUnavailableError, readReceipt } from './receipt';
 import {
@@ -89,9 +89,13 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
   const fixId = await repo.takeAmountFix(userId, new Date());
   const fixAmount = parseAmountOnly(t);
   if (fixId && fixAmount) {
+    const old = await repo.getEntry(userId, fixId);
     await repo.updateEntry(userId, fixId, { amount: fixAmount });
     const fixed = await repo.getEntry(userId, fixId);
-    if (fixed) return replyRecorded(ctx, fixed, '金額を直しました ✓', { askChild: false });
+    if (old && fixed) {
+      const added = fixed.amount - old.amount;
+      return replyRecorded(ctx, fixed, '金額を直しました ✓', { askChild: false, added, totalAdded: added });
+    }
   }
 
   if (/^(ヘルプ|使い方|help|\?)$/i.test(t)) return reply(env, replyToken, [text(HELP, defaultQuickReplies(env))]);
@@ -300,8 +304,8 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
     if (!c) return;
     await repo.updateEntry(userId, id, { category: c });
     const updated = await repo.mustGetEntry(userId, id);
-    // 自分で選んだカテゴリなので、親を選んでも子は聞き直さない
-    return replyRecorded(ctx, updated, 'カテゴリを変更しました ✓', { askChild: false });
+    // 自分で選んだカテゴリなので、親を選んでも子は聞き直さない。カテゴリを移しただけなので支出の合計は変わらない
+    return replyRecorded(ctx, updated, 'カテゴリを変更しました ✓', { askChild: false, totalAdded: 0 });
   }
 }
 
@@ -332,44 +336,72 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
   const lines = [`${ids.length}件記録しました ✓`, ...recorded.map(describe)];
   if (failed.length) lines.push('', '読み取れなかった行', ...failed.map((f) => `・${f}`));
   lines.push('', `${isThisMonth ? '今月' : `${Number(month.slice(5))}月`}の支出 ${yen(s.expense)}`);
+  const alerts: (string | null)[] = [];
   if (isThisMonth) {
-    const touched = new Set(
-      recorded.filter((e) => e.type === 'expense').map((e) => parentName(cats, e.category) ?? e.category),
-    );
-    const groups = groupByParent(s.byCategory, cats);
-    for (const cb of catBudgets.filter((b) => touched.has(b.categoryName))) {
-      const spent = groups.find((g) => g.name === cb.categoryName)?.total ?? 0;
-      lines.push(budgetLine(spent, cb.amount, cb.categoryName));
+    const addedByGroup = new Map<string, number>();
+    for (const e of recorded.filter((r) => r.type === 'expense' && monthOf(r.date) === month)) {
+      const name = parentName(cats, e.category) ?? e.category;
+      addedByGroup.set(name, (addedByGroup.get(name) ?? 0) + e.amount);
     }
-    if (budget) lines.push(budgetLine(s.expense, budget));
+    const groups = groupByParent(s.byCategory, cats);
+    for (const cb of catBudgets.filter((b) => addedByGroup.has(b.categoryName))) {
+      const spent = groups.find((g) => g.name === cb.categoryName)?.total ?? 0;
+      const before = spent - (addedByGroup.get(cb.categoryName) ?? 0);
+      lines.push(budgetLine(spent, cb.amount, cb.categoryName));
+      alerts.push(budgetAlert(before, spent, cb.amount, today, cb.categoryName));
+    }
+    if (budget) {
+      const totalAdded = [...addedByGroup.values()].reduce((a, b) => a + b, 0);
+      lines.push(budgetLine(s.expense, budget));
+      alerts.push(budgetAlert(s.expense - totalAdded, s.expense, budget, today));
+    }
   }
-  await reply(env, replyToken, [
-    text(lines.join('\n'), [
+  await reply(
+    env,
+    replyToken,
+    withAlerts(lines, alerts, [
       qrPostback('まとめて取り消す', `action=undoall&ids=${ids.join(',')}`, 'まとめて取り消す'),
       qrMessage('今月'),
       qrUri('グラフ', liffUrl(env)),
     ]),
-  ]);
+  );
 }
 
 // ---------------- 返信の組み立て ----------------
 /** 子カテゴリを持つ親に記録したときに、子を選ぶボタンをいくつまで出すか（クイックリプライは13個まで） */
 const MAX_CHILD_BUTTONS = 8;
 
-async function replyRecorded(ctx: Ctx, e: Entry, title = '記録しました ✓', { askChild = true } = {}): Promise<void> {
+interface RecordedOptions {
+  askChild?: boolean;
+  /** この操作でそのカテゴリの支出がいくら増えたか。予算の8割などをまたいだかを調べるのに使う */
+  added?: number;
+  /** この操作で月の支出の合計がいくら増えたか */
+  totalAdded?: number;
+}
+
+async function replyRecorded(
+  ctx: Ctx,
+  e: Entry,
+  title = '記録しました ✓',
+  options: RecordedOptions = {},
+): Promise<void> {
   const { env, repo, userId, replyToken } = ctx;
+  const { askChild = true, added = e.amount, totalAdded = added } = options;
   const month = monthOf(e.date);
+  const today = todayJST();
+  const isThisMonth = month === monthOf(today);
   const [s, budget, cats, catBudgets] = await Promise.all([
     repo.monthSummary(userId, month),
     repo.budget(userId),
     repo.categories(userId),
     repo.categoryBudgets(userId),
   ]);
-  const label = month === monthOf(todayJST()) ? '今月' : `${Number(month.slice(5))}月`;
+  const label = isThisMonth ? '今月' : `${Number(month.slice(5))}月`;
   // 「日用品 500」のように子を持つ親に記録したら、子を選べるようにする（選ばなければ親のまま）
   const children = askChild ? childrenOf(cats, e.category).slice(0, MAX_CHILD_BUTTONS) : [];
 
   const lines = [title, describe(e)];
+  const alerts: (string | null)[] = [];
   if (children.length) {
     lines.push(`${e.category}のどれですか？下のボタンで選べます（選ばなければ${e.category}のまま）。`);
   }
@@ -383,15 +415,23 @@ async function replyRecorded(ctx: Ctx, e: Entry, title = '記録しました ✓
     const catBudget = catBudgets.find((cb) => cb.categoryName === groupName);
     // 子カテゴリの記録か、子を持つ親への記録なら、親の合計も出す
     if (group?.children.length) lines.push(`${label}の${groupName}（合計） ${yen(group.total)}`);
-    if (catBudget) lines.push(budgetLine(group?.total ?? 0, catBudget.amount, groupName));
+    const groupSpent = group?.total ?? 0;
+    if (catBudget) lines.push(budgetLine(groupSpent, catBudget.amount, groupName));
     lines.push(`${label}の支出 ${yen(s.expense)}`);
     if (budget) lines.push(budgetLine(s.expense, budget));
+    // 先月の分を記録したときは、もう使い方を変えられないので警告しない
+    if (isThisMonth && catBudget) {
+      alerts.push(budgetAlert(groupSpent - added, groupSpent, catBudget.amount, today, groupName));
+    }
+    if (isThisMonth && budget) alerts.push(budgetAlert(s.expense - totalAdded, s.expense, budget, today));
   } else {
     lines.push('', `${label}の収入 ${yen(s.income)}`);
   }
 
-  await reply(env, replyToken, [
-    text(lines.join('\n'), [
+  await reply(
+    env,
+    replyToken,
+    withAlerts(lines, alerts, [
       ...children.map((c) => qrPostback(c.name, `action=setcat&id=${e.id}&c=${encodeURIComponent(c.name)}`, c.name)),
       qrPostback('取り消す', `action=undo&id=${e.id}`, '取り消す'),
       qrPostback('カテゴリ変更', `action=cat&id=${e.id}`, 'カテゴリ変更'),
@@ -399,7 +439,14 @@ async function replyRecorded(ctx: Ctx, e: Entry, title = '記録しました ✓
       qrCamera(),
       qrUri('グラフ', liffUrl(env)),
     ]),
-  ]);
+  );
+}
+
+/** 予算の警告は、記録の返信に埋もれないように別の吹き出しにする。クイックリプライは最後の吹き出しにしか付かない */
+function withAlerts(lines: string[], alerts: (string | null)[], quickReplies: LineMessage[]): LineMessage[] {
+  const shown = alerts.filter((a): a is string => a !== null);
+  if (!shown.length) return [text(lines.join('\n'), quickReplies)];
+  return [text(lines.join('\n')), text(shown.join('\n\n'), quickReplies)];
 }
 
 async function replySummary(ctx: Ctx, month: string): Promise<void> {
