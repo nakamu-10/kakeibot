@@ -1,6 +1,7 @@
 import type { Category, Env, Entry } from './types';
 import { Repo } from './db';
 import { extractDate, parseAmountOnly, parseEntry, parseLines } from './parse';
+import { budgetLine } from './budget';
 import { categoryTreeText, childrenOf, groupByParent, parentName } from './category';
 import { ReceiptUnavailableError, readReceipt } from './receipt';
 import {
@@ -322,13 +323,26 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
   const months = [...new Set(entries.map((e) => monthOf(e.date)))];
   const month = months.length === 1 ? months[0] : monthOf(today);
   const isThisMonth = month === monthOf(today);
-  const s = await repo.monthSummary(userId, month);
-  const budget = await repo.budget(userId);
+  const [s, budget, catBudgets] = await Promise.all([
+    repo.monthSummary(userId, month),
+    repo.budget(userId),
+    repo.categoryBudgets(userId),
+  ]);
 
   const lines = [`${ids.length}件記録しました ✓`, ...recorded.map(describe)];
   if (failed.length) lines.push('', '読み取れなかった行', ...failed.map((f) => `・${f}`));
   lines.push('', `${isThisMonth ? '今月' : `${Number(month.slice(5))}月`}の支出 ${yen(s.expense)}`);
-  if (budget && isThisMonth) lines.push(`予算残り ${yen(budget - s.expense)}`);
+  if (isThisMonth) {
+    const touched = new Set(
+      recorded.filter((e) => e.type === 'expense').map((e) => parentName(cats, e.category) ?? e.category),
+    );
+    const groups = groupByParent(s.byCategory, cats);
+    for (const cb of catBudgets.filter((b) => touched.has(b.categoryName))) {
+      const spent = groups.find((g) => g.name === cb.categoryName)?.total ?? 0;
+      lines.push(budgetLine(spent, cb.amount, cb.categoryName));
+    }
+    if (budget) lines.push(budgetLine(s.expense, budget));
+  }
   await reply(env, replyToken, [
     text(lines.join('\n'), [
       qrPostback('まとめて取り消す', `action=undoall&ids=${ids.join(',')}`, 'まとめて取り消す'),
@@ -369,12 +383,9 @@ async function replyRecorded(ctx: Ctx, e: Entry, title = '記録しました ✓
     const catBudget = catBudgets.find((cb) => cb.categoryName === groupName);
     // 子カテゴリの記録か、子を持つ親への記録なら、親の合計も出す
     if (group?.children.length) lines.push(`${label}の${groupName}（合計） ${yen(group.total)}`);
-    if (catBudget) {
-      const groupSpent = group?.total ?? 0;
-      lines.push(`${groupName}の予算 ${yen(groupSpent)} / ${yen(catBudget.amount)}`);
-    }
+    if (catBudget) lines.push(budgetLine(group?.total ?? 0, catBudget.amount, groupName));
     lines.push(`${label}の支出 ${yen(s.expense)}`);
-    if (budget) lines.push(`予算残り ${yen(budget - s.expense)}`);
+    if (budget) lines.push(budgetLine(s.expense, budget));
   } else {
     lines.push('', `${label}の収入 ${yen(s.income)}`);
   }
@@ -408,9 +419,7 @@ async function replySummary(ctx: Ctx, month: string): Promise<void> {
     `収支 ${yen(s.income - s.expense)}`,
   ];
   if (s.saving) lines.push(`（うち貯金・投資に ${yen(s.saving)}）`);
-  if (budget) {
-    lines.push(`予算残り ${yen(budget - s.expense)}（${Math.round((s.expense / budget) * 100)}% 使用）`);
-  }
+  if (budget) lines.push(budgetLine(s.expense, budget));
   const groups = groupByParent(s.byCategory, cats);
   if (groups.length) {
     lines.push('', '― カテゴリ別 ―');
