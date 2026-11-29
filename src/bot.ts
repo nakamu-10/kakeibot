@@ -115,7 +115,8 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
     ]);
   }
   if (/^(グラフ|アプリ|設定|家計簿)$/.test(t)) {
-    return reply(env, replyToken, [text('グラフ・履歴・設定は、下の「グラフ」から開けます。')]);
+    // PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる
+    return reply(env, replyToken, [text(`グラフ・履歴・設定はこちら\n${liffUrl(env)}`)]);
   }
   if (/^(取り?消し?す?|取消|undo)$/i.test(t)) {
     const last = await repo.lastEntry(userId);
@@ -289,13 +290,12 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
   }
   if (action === 'cat') {
     const cats = (await repo.categories(userId)).filter((c) => c.type === entry.type && c.name !== entry.category);
+    if (!cats.length) return reply(env, replyToken, [text('ほかに変更できるカテゴリがありません。')]);
     // カテゴリを選ぶ場面なので、13個の枠は全部カテゴリに使う
     return sendReply(env, replyToken, [
       text(
         'どのカテゴリに変更しますか？',
-        cats
-          .slice(0, 13)
-          .map((c) => qrPostback(c.name, `action=setcat&id=${id}&c=${encodeURIComponent(c.name)}`, c.name)),
+        cats.map((c) => qrPostback(c.name, `action=setcat&id=${id}&c=${encodeURIComponent(c.name)}`, c.name)),
       ),
     ]);
   }
@@ -493,7 +493,10 @@ function describe(e: Entry): string {
   return `${datePart}[${e.category}] ${what ? what + ' ' : ''}${sign}${yen(e.amount)}`;
 }
 
-/** クイックリプライは最新の返信にしか出ないので、どの返信にも「グラフ」と「レシート撮影」を左端に付ける */
+/**
+ * クイックリプライは最新の返信にしか出ないので、返信には「グラフ」と「レシート撮影」を左端に付ける。
+ * グループへの断りと、カテゴリを選ぶ返信だけは sendReply で送り、付けない
+ */
 function reply(env: Env, replyToken: string, messages: LineMessage[]): Promise<void> {
   return sendReply(env, replyToken, withLeadingQuickReplies(messages, [qrUri('グラフ', liffUrl(env)), qrCamera()]));
 }

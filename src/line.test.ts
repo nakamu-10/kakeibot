@@ -35,7 +35,7 @@ describe('withLeadingQuickReplies', () => {
 
   it('13個を超える分は後ろから落とす', () => {
     const many = Array.from({ length: 13 }, (_, i) => qrMessage(`c${i}`));
-    const [m] = withLeadingQuickReplies([text('どのカテゴリに変更しますか？', many)], leading);
+    const [m] = withLeadingQuickReplies([text('ボタンの多い返信', many)], leading);
     expect(labels(m)).toHaveLength(13);
     expect(labels(m).slice(0, 3)).toEqual(['グラフ', 'レシート撮影', 'c0']);
   });
