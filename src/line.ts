@@ -81,6 +81,23 @@ export function text(t: string, quickReply?: LineMessage[]): LineMessage {
   return m;
 }
 
+/**
+ * 最後の吹き出しのクイックリプライの先頭に item を置く。同じ動きのボタンがあれば先頭へ移す。
+ * クイックリプライは最後の吹き出しにしか出ず、左から見えるので、いちばんよく使うものを先頭にする
+ */
+export function withFirstQuickReply(messages: LineMessage[], item: LineMessage): LineMessage[] {
+  if (!messages.length) return messages;
+  const last = messages[messages.length - 1];
+  const items = (last.quickReply as { items: LineMessage[] } | undefined)?.items ?? [];
+  const target = actionKey(item);
+  const rest = items.filter((i) => actionKey(i) !== target);
+  return [...messages.slice(0, -1), { ...last, quickReply: { items: [item, ...rest].slice(0, 13) } }];
+}
+
+function actionKey(item: LineMessage): string {
+  return JSON.stringify({ ...(item.action as Record<string, unknown>), label: undefined });
+}
+
 export function qrMessage(label: string, msg = label): LineMessage {
   return { type: 'action', action: { type: 'message', label: label.slice(0, 20), text: msg } };
 }

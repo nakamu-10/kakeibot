@@ -11,9 +11,10 @@ import {
   qrMessage,
   qrPostback,
   qrUri,
-  reply,
+  reply as sendReply,
   showLoading,
   text,
+  withFirstQuickReply,
   type LineMessage,
 } from './line';
 import { loadReport } from './shift/report';
@@ -61,7 +62,7 @@ export async function handleEvent(env: Env, ev: LineEvent): Promise<void> {
   const ctx = { env, repo, userId, replyToken: ev.replyToken };
 
   if (ev.type === 'follow') {
-    await reply(env, ev.replyToken, [text('友だち追加ありがとうございます。\n\n' + HELP, defaultQuickReplies(env))]);
+    await reply(env, ev.replyToken, [text('友だち追加ありがとうございます。\n\n' + HELP, defaultQuickReplies())]);
     return;
   }
 
@@ -95,7 +96,7 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
     if (old && fixed) return replyRecorded(ctx, fixed, '金額を直しました ✓', { askChild: false, previous: old });
   }
 
-  if (/^(ヘルプ|使い方|help|\?)$/i.test(t)) return reply(env, replyToken, [text(HELP, defaultQuickReplies(env))]);
+  if (/^(ヘルプ|使い方|help|\?)$/i.test(t)) return reply(env, replyToken, [text(HELP, defaultQuickReplies())]);
   if (/^(今月|集計|今月の合計)$/.test(t)) return replySummary(ctx, monthOf(today));
   if (/^先月$/.test(t)) return replySummary(ctx, shiftMonth(monthOf(today), -1));
   // 「収入 バイト 30000」は収入の記録なので、「収入」だけのときに限る
@@ -291,7 +292,8 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
       text(
         'どのカテゴリに変更しますか？',
         cats
-          .slice(0, 13)
+          // 13個までのうち1つは「グラフ」に使う
+          .slice(0, 12)
           .map((c) => qrPostback(c.name, `action=setcat&id=${id}&c=${encodeURIComponent(c.name)}`, c.name)),
       ),
     ]);
@@ -358,7 +360,6 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
     withAlerts(lines, alerts, [
       qrPostback('まとめて取り消す', `action=undoall&ids=${ids.join(',')}`, 'まとめて取り消す'),
       qrMessage('今月'),
-      qrUri('グラフ', liffUrl(env)),
     ]),
   );
 }
@@ -433,7 +434,6 @@ async function replyRecorded(
       qrPostback('カテゴリ変更', `action=cat&id=${e.id}`, 'カテゴリ変更'),
       qrMessage('今月'),
       qrCamera(),
-      qrUri('グラフ', liffUrl(env)),
     ]),
   );
 }
@@ -476,7 +476,7 @@ async function replySummary(ctx: Ctx, month: string): Promise<void> {
       for (const c of g.children) lines.push(`  ${c.name} ${yen(c.amount)}`);
     }
   }
-  await reply(env, replyToken, [text(lines.join('\n'), [qrMessage('先月'), qrUri('グラフで見る', liffUrl(env))])]);
+  await reply(env, replyToken, [text(lines.join('\n'), [qrMessage('先月')])]);
 }
 
 async function replyIncoming(ctx: Ctx, today: string): Promise<void> {
@@ -493,6 +493,11 @@ function describe(e: Entry): string {
   return `${datePart}[${e.category}] ${what ? what + ' ' : ''}${sign}${yen(e.amount)}`;
 }
 
-function defaultQuickReplies(env: Env): LineMessage[] {
-  return [qrCamera(), qrMessage('今月'), qrMessage('予算'), qrMessage('カテゴリ'), qrUri('グラフ', liffUrl(env))];
+/** クイックリプライは最新の返信にしか出ないので、どの返信にも画面を開く「グラフ」を左端に付ける */
+function reply(env: Env, replyToken: string, messages: LineMessage[]): Promise<void> {
+  return sendReply(env, replyToken, withFirstQuickReply(messages, qrUri('グラフ', liffUrl(env))));
+}
+
+function defaultQuickReplies(): LineMessage[] {
+  return [qrCamera(), qrMessage('今月'), qrMessage('予算'), qrMessage('カテゴリ')];
 }
