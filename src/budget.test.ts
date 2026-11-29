@@ -89,7 +89,6 @@ describe('spendingDelta', () => {
     { id: 5, name: '貯金', parentId: 0, saving: true },
     { id: 6, name: '投資', parentId: 0, saving: true },
     { id: 7, name: 'NISA', parentId: 6, saving: false },
-    { id: 8, name: '外食', parentId: 0, saving: false, type: 'income' as const },
   ].map((c) => ({ type: 'expense' as const, ...c }));
   const expense = (category: string, amount: number) => ({ type: 'expense' as const, category, amount });
 

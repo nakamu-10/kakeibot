@@ -28,14 +28,12 @@ export function spendingDelta(
   before: Spending[],
   cats: Pick<Category, 'id' | 'name' | 'type' | 'parentId' | 'saving'>[],
 ): { byGroup: Map<string, number>; total: number } {
-  // 収入に同じ名前のカテゴリがあっても、支出の親を引く
-  const expenseCats = cats.filter((c) => c.type === 'expense');
-  const saving = savingNames(expenseCats);
+  const saving = savingNames(cats);
   const byGroup = new Map<string, number>();
   let total = 0;
   const add = (e: Spending, sign: number) => {
     if (e.type !== 'expense' || saving.has(e.category)) return;
-    const group = parentName(expenseCats, e.category) ?? e.category;
+    const group = parentName(cats, e.category) ?? e.category;
     byGroup.set(group, (byGroup.get(group) ?? 0) + sign * e.amount);
     total += sign * e.amount;
   };
