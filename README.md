@@ -91,11 +91,6 @@ npm run deploy
 
 - Messaging APIチャネルの「Messaging API設定」で Webhook URL に `https://<デプロイ先>.workers.dev/webhook` を設定して「検証」し、「Webhookの利用」をオン
 - LIFFのエンドポイントURLをデプロイ先に合わせる
-- リッチメニュー（今月の集計 / グラフ・履歴 / 使い方）を設定：
-
-```bash
-LINE_CHANNEL_ACCESS_TOKEN=xxx LIFF_ID=yyy npm run richmenu
-```
 
 ## シフト収入
 
@@ -227,7 +222,7 @@ src/
   shift/      シフト収入（計算・iCal読み込み・URLの暗号化・祝日・API）
 migrations/ 既存DB向けの移行SQL
 schema.sql    テーブル定義
-scripts/      リッチメニュー作成スクリプトと画像
+scripts/      開発用のスクリプト（Webhook の送信・画面のプレビューなど）
 mcp/          外の AI 向けの MCP サーバー（別の Worker。mcp/wrangler.toml）
 ```
 
