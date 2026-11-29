@@ -12,17 +12,16 @@
 
 - ボット：`https://line-kakeibo-bot.kocchi.workers.dev`（LIFF は `/app` と `/app/shift`）
 - MCP サーバー：`https://kakeibot-mcp.kocchi.workers.dev/mcp`
-- 2026-11-28 に本番に出したもの：main の PR #34 まで。移行 SQL は 0015 まで。MCP のシークレット `OWNER_LINE_USER_ID` と `EXTRA_REDIRECT_URIS`（持ち主の Gemini の戻り先）も入れた
+- 2026-11-28 に本番に出したもの：main の PR #36 まで。移行 SQL は 0016 まで。MCP のシークレット `OWNER_LINE_USER_ID` と `EXTRA_REDIRECT_URIS`（持ち主の Gemini の戻り先）も入れた
 - 2026-11-28 に確かめたこと
-  - ユーザーが実機で：LIFF の新しい見た目（ADR 0009）、固定費・目標・資産・取り消しの機能、AI への相談
+  - ユーザーが実機で：LIFF の新しい見た目（ADR 0009）、固定費・目標・資産・取り消し・カテゴリ別予算（ADR 0017）の機能、AI への相談
   - ログで（`npx wrangler tail -c mcp/wrangler.toml`）：Claude・Gemini・Muse からつながり、ツールが 200 を返す。LINE ログインのあとは `callback: authorized U56…5afc` と出る（持ち主の確認が通る）
-- まだ本番に出していないもの：なし（PR #35 は文書だけ）
-  - （作業中ブランチ `feat/category-budgets`：カテゴリ別予算、移行 SQL 0016。ADR 0017）
+- まだ本番に出していないもの：なし
 
 ### できていること（main）
 
 - 記録：LINE のテキスト（複数行・日付指定）、レシート写真（Gemini）、LIFF の画面
-- カテゴリ：親子（2段）、キーワード、「貯金・投資」の印（支出に数えず別に出す。ADR 0015）、親カテゴリ別の予算（ADR 0017・未デプロイ）
+- カテゴリ：親子（2段）、キーワード、「貯金・投資」の印（支出に数えず別に出す。ADR 0015）、親カテゴリ別の予算（ADR 0017）
 - シフト収入：カレンダーから給料を計算し、給料日・仕送りの日に記録。記録忘れの通知（毎晩21時）
 - 固定費・サブスク：登録、記録からの候補探し、払う日の自動記録（固定費ごとに選ぶ。ADR 0013）
 - 目標：金額・期限・今の額（口座とつなげば残高の合計）。期限までの毎月の額と、今のペースで届く月
