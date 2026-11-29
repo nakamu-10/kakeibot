@@ -11,9 +11,10 @@ import {
   qrMessage,
   qrPostback,
   qrUri,
-  reply,
+  reply as sendReply,
   showLoading,
   text,
+  withLeadingQuickReplies,
   type LineMessage,
 } from './line';
 import { loadReport } from './shift/report';
@@ -50,7 +51,8 @@ export async function handleEvent(env: Env, ev: LineEvent): Promise<void> {
   if (!ev.replyToken || !userId) return;
 
   if (ev.source.type !== 'user') {
-    await reply(env, ev.replyToken, [
+    // グループでは使えないので、画面やレシートのボタンは付けない
+    await sendReply(env, ev.replyToken, [
       text('グループでの共有家計簿は次のバージョンで対応予定です。個別トークで使ってください。'),
     ]);
     return;
@@ -61,7 +63,7 @@ export async function handleEvent(env: Env, ev: LineEvent): Promise<void> {
   const ctx = { env, repo, userId, replyToken: ev.replyToken };
 
   if (ev.type === 'follow') {
-    await reply(env, ev.replyToken, [text('友だち追加ありがとうございます。\n\n' + HELP, defaultQuickReplies(env))]);
+    await reply(env, ev.replyToken, [text('友だち追加ありがとうございます。\n\n' + HELP, defaultQuickReplies())]);
     return;
   }
 
@@ -95,7 +97,7 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
     if (old && fixed) return replyRecorded(ctx, fixed, '金額を直しました ✓', { askChild: false, previous: old });
   }
 
-  if (/^(ヘルプ|使い方|help|\?)$/i.test(t)) return reply(env, replyToken, [text(HELP, defaultQuickReplies(env))]);
+  if (/^(ヘルプ|使い方|help|\?)$/i.test(t)) return reply(env, replyToken, [text(HELP, defaultQuickReplies())]);
   if (/^(今月|集計|今月の合計)$/.test(t)) return replySummary(ctx, monthOf(today));
   if (/^先月$/.test(t)) return replySummary(ctx, shiftMonth(monthOf(today), -1));
   // 「収入 バイト 30000」は収入の記録なので、「収入」だけのときに限る
@@ -113,6 +115,7 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
     ]);
   }
   if (/^(グラフ|アプリ|設定|家計簿)$/.test(t)) {
+    // PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる
     return reply(env, replyToken, [text(`グラフ・履歴・設定はこちら\n${liffUrl(env)}`)]);
   }
   if (/^(取り?消し?す?|取消|undo)$/i.test(t)) {
@@ -287,12 +290,12 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
   }
   if (action === 'cat') {
     const cats = (await repo.categories(userId)).filter((c) => c.type === entry.type && c.name !== entry.category);
-    return reply(env, replyToken, [
+    if (!cats.length) return reply(env, replyToken, [text('ほかに変更できるカテゴリがありません。')]);
+    // カテゴリを選ぶ場面なので、13個の枠は全部カテゴリに使う
+    return sendReply(env, replyToken, [
       text(
         'どのカテゴリに変更しますか？',
-        cats
-          .slice(0, 13)
-          .map((c) => qrPostback(c.name, `action=setcat&id=${id}&c=${encodeURIComponent(c.name)}`, c.name)),
+        cats.map((c) => qrPostback(c.name, `action=setcat&id=${id}&c=${encodeURIComponent(c.name)}`, c.name)),
       ),
     ]);
   }
@@ -358,7 +361,6 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
     withAlerts(lines, alerts, [
       qrPostback('まとめて取り消す', `action=undoall&ids=${ids.join(',')}`, 'まとめて取り消す'),
       qrMessage('今月'),
-      qrUri('グラフ', liffUrl(env)),
     ]),
   );
 }
@@ -432,8 +434,6 @@ async function replyRecorded(
       qrPostback('取り消す', `action=undo&id=${e.id}`, '取り消す'),
       qrPostback('カテゴリ変更', `action=cat&id=${e.id}`, 'カテゴリ変更'),
       qrMessage('今月'),
-      qrCamera(),
-      qrUri('グラフ', liffUrl(env)),
     ]),
   );
 }
@@ -476,7 +476,7 @@ async function replySummary(ctx: Ctx, month: string): Promise<void> {
       for (const c of g.children) lines.push(`  ${c.name} ${yen(c.amount)}`);
     }
   }
-  await reply(env, replyToken, [text(lines.join('\n'), [qrMessage('先月'), qrUri('グラフで見る', liffUrl(env))])]);
+  await reply(env, replyToken, [text(lines.join('\n'), [qrMessage('先月')])]);
 }
 
 async function replyIncoming(ctx: Ctx, today: string): Promise<void> {
@@ -493,6 +493,14 @@ function describe(e: Entry): string {
   return `${datePart}[${e.category}] ${what ? what + ' ' : ''}${sign}${yen(e.amount)}`;
 }
 
-function defaultQuickReplies(env: Env): LineMessage[] {
-  return [qrCamera(), qrMessage('今月'), qrMessage('予算'), qrMessage('カテゴリ'), qrUri('グラフ', liffUrl(env))];
+/**
+ * クイックリプライは最新の返信にしか出ないので、返信には「グラフ」と「レシート撮影」を左端に付ける。
+ * グループへの断りと、カテゴリを選ぶ返信だけは sendReply で送り、付けない
+ */
+function reply(env: Env, replyToken: string, messages: LineMessage[]): Promise<void> {
+  return sendReply(env, replyToken, withLeadingQuickReplies(messages, [qrUri('グラフ', liffUrl(env)), qrCamera()]));
+}
+
+function defaultQuickReplies(): LineMessage[] {
+  return [qrMessage('今月'), qrMessage('予算'), qrMessage('カテゴリ')];
 }
