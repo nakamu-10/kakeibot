@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetAlert, budgetLine } from './budget';
+import { budgetAlert, budgetLine, spendingDelta } from './budget';
 
 describe('budgetLine', () => {
   it('カテゴリの残りと使った割合を出す', () => {
@@ -15,7 +15,11 @@ describe('budgetLine', () => {
   });
 
   it('超えたら超えた額を出す', () => {
-    expect(budgetLine(32000, 30000, '食費')).toBe('食費の予算を ¥2,000 超えています（106% 使用）');
+    expect(budgetLine(32000, 30000, '食費')).toBe('食費の予算を ¥2,000 超えています（107% 使用）');
+  });
+
+  it('少しでも超えたら、101%と切り上げて出す', () => {
+    expect(budgetLine(30001, 30000, '食費')).toBe('食費の予算を ¥1 超えています（101% 使用）');
   });
 });
 
@@ -63,5 +67,61 @@ describe('budgetAlert', () => {
 
   it('月末の日は、残りをそのまま1日に使える額にする', () => {
     expect(budgetAlert(23000, 24000, 30000, '2026-11-30', '食費')).toContain('あと1日なので、1日 ¥6,000 まで');
+  });
+
+  it('超えたあとでも、支出が増えなければ知らせない', () => {
+    expect(budgetAlert(31500, 31500, 30000, today, '食費')).toBeNull();
+    expect(budgetAlert(32000, 31000, 30000, today, '食費')).toBeNull();
+  });
+});
+
+describe('spendingDelta', () => {
+  const cats = [
+    { id: 1, name: '食費', parentId: 0, saving: false },
+    { id: 2, name: '外食', parentId: 1, saving: false },
+    { id: 3, name: '自炊', parentId: 1, saving: false },
+    { id: 4, name: '交通費', parentId: 0, saving: false },
+    { id: 5, name: '貯金', parentId: 0, saving: true },
+  ];
+  const expense = (category: string, amount: number) => ({ type: 'expense' as const, category, amount });
+
+  it('新しい記録を親カテゴリでまとめて足す', () => {
+    const d = spendingDelta([expense('外食', 800), expense('自炊', 300), expense('交通費', 200)], [], cats);
+    expect(Object.fromEntries(d.byGroup)).toEqual({ 食費: 1100, 交通費: 200 });
+    expect(d.total).toBe(1300);
+  });
+
+  it('貯金・投資と収入は支出に数えない', () => {
+    const d = spendingDelta(
+      [expense('貯金', 10000), { type: 'income', category: '給料', amount: 50000 }, expense('外食', 800)],
+      [],
+      cats,
+    );
+    expect(Object.fromEntries(d.byGroup)).toEqual({ 食費: 800 });
+    expect(d.total).toBe(800);
+  });
+
+  it('金額を直したら差だけ足す', () => {
+    const d = spendingDelta([expense('外食', 1200)], [expense('外食', 800)], cats);
+    expect(d.byGroup.get('食費')).toBe(400);
+    expect(d.total).toBe(400);
+  });
+
+  it('同じ親の子どうしで移しても、親の支出は増えない', () => {
+    const d = spendingDelta([expense('自炊', 800)], [expense('外食', 800)], cats);
+    expect(d.byGroup.get('食費')).toBe(0);
+    expect(d.total).toBe(0);
+  });
+
+  it('ほかの親へ移したら、移した先だけ増える', () => {
+    const d = spendingDelta([expense('交通費', 800)], [expense('外食', 800)], cats);
+    expect(Object.fromEntries(d.byGroup)).toEqual({ 交通費: 800, 食費: -800 });
+    expect(d.total).toBe(0);
+  });
+
+  it('貯金から移したら、月の支出も増える', () => {
+    const d = spendingDelta([expense('外食', 5000)], [expense('貯金', 5000)], cats);
+    expect(d.byGroup.get('食費')).toBe(5000);
+    expect(d.total).toBe(5000);
   });
 });

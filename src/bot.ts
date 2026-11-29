@@ -1,7 +1,7 @@
 import type { Category, Env, Entry } from './types';
 import { Repo } from './db';
 import { extractDate, parseAmountOnly, parseEntry, parseLines } from './parse';
-import { budgetAlert, budgetLine } from './budget';
+import { budgetAlert, budgetLine, spendingDelta } from './budget';
 import { categoryTreeText, childrenOf, groupByParent, parentName } from './category';
 import { ReceiptUnavailableError, readReceipt } from './receipt';
 import {
@@ -92,10 +92,7 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
     const old = await repo.getEntry(userId, fixId);
     await repo.updateEntry(userId, fixId, { amount: fixAmount });
     const fixed = await repo.getEntry(userId, fixId);
-    if (old && fixed) {
-      const added = fixed.amount - old.amount;
-      return replyRecorded(ctx, fixed, '金額を直しました ✓', { askChild: false, added, totalAdded: added });
-    }
+    if (old && fixed) return replyRecorded(ctx, fixed, '金額を直しました ✓', { askChild: false, previous: old });
   }
 
   if (/^(ヘルプ|使い方|help|\?)$/i.test(t)) return reply(env, replyToken, [text(HELP, defaultQuickReplies(env))]);
@@ -304,8 +301,8 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
     if (!c) return;
     await repo.updateEntry(userId, id, { category: c });
     const updated = await repo.mustGetEntry(userId, id);
-    // 自分で選んだカテゴリなので、親を選んでも子は聞き直さない。カテゴリを移しただけなので支出の合計は変わらない
-    return replyRecorded(ctx, updated, 'カテゴリを変更しました ✓', { askChild: false, totalAdded: 0 });
+    // 自分で選んだカテゴリなので、親を選んでも子は聞き直さない
+    return replyRecorded(ctx, updated, 'カテゴリを変更しました ✓', { askChild: false, previous: entry });
   }
 }
 
@@ -338,22 +335,21 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
   lines.push('', `${isThisMonth ? '今月' : `${Number(month.slice(5))}月`}の支出 ${yen(s.expense)}`);
   const alerts: (string | null)[] = [];
   if (isThisMonth) {
-    const addedByGroup = new Map<string, number>();
-    for (const e of recorded.filter((r) => r.type === 'expense' && monthOf(r.date) === month)) {
-      const name = parentName(cats, e.category) ?? e.category;
-      addedByGroup.set(name, (addedByGroup.get(name) ?? 0) + e.amount);
-    }
+    const added = spendingDelta(
+      recorded.filter((r) => monthOf(r.date) === month),
+      [],
+      cats,
+    );
     const groups = groupByParent(s.byCategory, cats);
-    for (const cb of catBudgets.filter((b) => addedByGroup.has(b.categoryName))) {
+    for (const cb of catBudgets.filter((b) => added.byGroup.has(b.categoryName))) {
       const spent = groups.find((g) => g.name === cb.categoryName)?.total ?? 0;
-      const before = spent - (addedByGroup.get(cb.categoryName) ?? 0);
+      const before = spent - (added.byGroup.get(cb.categoryName) ?? 0);
       lines.push(budgetLine(spent, cb.amount, cb.categoryName));
       alerts.push(budgetAlert(before, spent, cb.amount, today, cb.categoryName));
     }
     if (budget) {
-      const totalAdded = [...addedByGroup.values()].reduce((a, b) => a + b, 0);
       lines.push(budgetLine(s.expense, budget));
-      alerts.push(budgetAlert(s.expense - totalAdded, s.expense, budget, today));
+      alerts.push(budgetAlert(s.expense - added.total, s.expense, budget, today));
     }
   }
   await reply(
@@ -373,10 +369,8 @@ const MAX_CHILD_BUTTONS = 8;
 
 interface RecordedOptions {
   askChild?: boolean;
-  /** この操作でそのカテゴリの支出がいくら増えたか。予算の8割などをまたいだかを調べるのに使う */
-  added?: number;
-  /** この操作で月の支出の合計がいくら増えたか */
-  totalAdded?: number;
+  /** 直す前の記録。予算の8割などを、この変更でまたいだかを調べるのに使う */
+  previous?: Entry;
 }
 
 async function replyRecorded(
@@ -386,7 +380,7 @@ async function replyRecorded(
   options: RecordedOptions = {},
 ): Promise<void> {
   const { env, repo, userId, replyToken } = ctx;
-  const { askChild = true, added = e.amount, totalAdded = added } = options;
+  const { askChild = true, previous } = options;
   const month = monthOf(e.date);
   const today = todayJST();
   const isThisMonth = month === monthOf(today);
@@ -420,10 +414,12 @@ async function replyRecorded(
     lines.push(`${label}の支出 ${yen(s.expense)}`);
     if (budget) lines.push(budgetLine(s.expense, budget));
     // 先月の分を記録したときは、もう使い方を変えられないので警告しない
+    const added = spendingDelta([e], previous ? [previous] : [], cats);
     if (isThisMonth && catBudget) {
-      alerts.push(budgetAlert(groupSpent - added, groupSpent, catBudget.amount, today, groupName));
+      const before = groupSpent - (added.byGroup.get(groupName) ?? 0);
+      alerts.push(budgetAlert(before, groupSpent, catBudget.amount, today, groupName));
     }
-    if (isThisMonth && budget) alerts.push(budgetAlert(s.expense - totalAdded, s.expense, budget, today));
+    if (isThisMonth && budget) alerts.push(budgetAlert(s.expense - added.total, s.expense, budget, today));
   } else {
     lines.push('', `${label}の収入 ${yen(s.income)}`);
   }
