@@ -490,6 +490,14 @@
           <h2>口座</h2>
           <div id="a-accounts"></div>
           <button class="btn soft wide" id="account-new" style="margin-top: 8px">口座を追加</button>
+          <label class="field" id="default-payment-field" style="margin-top: 16px"
+            ><span>いつもの支払い方法</span
+            ><select id="default-payment"></select
+          ></label>
+          <p class="muted" id="default-payment-note" style="margin: 4px 0 0">
+            トーク・レシート・この画面・AI
+            で記録した支出は、この口座で払ったものとして記録します。固定費と給料日の自動の記録には付けません。
+          </p>
         </section>
         <section class="card">
           <label class="switch">
@@ -1230,6 +1238,13 @@
         $('a-debts').textContent = yen(totals.debts);
         $('balance-open').style.display = accounts.some((a) => a.active) ? '' : 'none';
         $('balance-remind').checked = data.balanceRemind;
+        const { defaultId, choices } = data.payment;
+        for (const id of ['default-payment-field', 'default-payment-note'])
+          $(id).style.display = choices.length ? '' : 'none';
+        $('default-payment').innerHTML = [{ id: 0, name: '決めていない' }, ...choices]
+          .map((a) => `<option value="${a.id}">${esc(a.name)}</option>`)
+          .join('');
+        $('default-payment').value = String(defaultId);
 
         $('a-allocation').innerHTML = allocation.length
           ? `<div class="stack">${allocation
@@ -1607,6 +1622,19 @@
             : '元に戻しました',
         );
         await load();
+      };
+
+      $('default-payment').onchange = async () => {
+        const accountId = Number($('default-payment').value);
+        try {
+          await api('/default-payment', { method: 'PUT', body: JSON.stringify({ accountId }) });
+        } catch {
+          // 保存できなかったら、選ぶ前の口座に戻す（知らせは api が出す）
+          $('default-payment').value = String(data.payment.defaultId);
+          return;
+        }
+        data.payment.defaultId = accountId;
+        toast('いつもの支払い方法を変えました');
       };
 
       $('balance-remind').onchange = async () => {

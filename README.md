@@ -116,6 +116,8 @@ npx wrangler d1 execute kakeibo --remote --file=migrations/0013_goal_accounts.sq
 npx wrangler d1 execute kakeibo --remote --file=migrations/0014_balance_remind.sql
 npx wrangler d1 execute kakeibo --remote --file=migrations/0015_saving.sql
 npx wrangler d1 execute kakeibo --remote --file=migrations/0016_category_budgets.sql
+npx wrangler d1 execute kakeibo --remote --file=migrations/0017_card_account.sql
+npx wrangler d1 execute kakeibo --remote --file=migrations/0018_default_payment.sql
 npm run deploy
 ```
 

@@ -21,6 +21,7 @@ import {
   type AccountKind,
   type Balance,
 } from '../src/assets';
+import { paymentFor } from '../src/payment';
 import { loadGoals, sanitizeGoal } from '../src/goals';
 import { financialOverview } from '../src/overview';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from '../src/fixed';
@@ -289,6 +290,7 @@ export function createServer(env: McpEnv, userId: string): McpServer {
         );
       }
       const today = todayJST();
+      const payment = await repo.defaultPaymentAccountId(userId);
       const added = [];
       for (const e of entries) {
         const type = cats.find((c) => c.name === e.category)?.type ?? 'expense';
@@ -300,6 +302,7 @@ export function createServer(env: McpEnv, userId: string): McpServer {
           store: e.store ?? '',
           date: e.date ?? today,
           source: 'ai',
+          paymentAccountId: paymentFor(type, 'ai', payment),
         });
         added.push(await repo.mustGetEntry(userId, id));
       }

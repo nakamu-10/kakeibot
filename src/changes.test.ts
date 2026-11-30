@@ -18,6 +18,7 @@ const lunch: Entry = {
   id: 7,
   type: 'expense',
   category: '食費',
+  paymentAccountId: 0,
   amount: 800,
   memo: 'ランチ',
   store: '',
