@@ -20,7 +20,7 @@ import {
 import { loadReport } from './shift/report';
 import { incomingText } from './shift/text';
 import { monthOf, normalize, shiftMonth, todayJST, yen } from './util';
-import { paymentCommand } from './payment';
+import { paymentCommand, paymentCommandName, usesDefaultPayment } from './payment';
 
 interface LineEvent {
   type: string;
@@ -116,13 +116,14 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
       ),
     ]);
   }
-  // 「支払い 3000」は記録なので、金額で終わるものは除く
-  const pay = /^支払い(?:方法)?(?:\s+(.+))?$/.exec(t);
-  if (pay && !/\d\s*円?$/.test(t)) {
-    const [accounts, current] = await Promise.all([repo.accounts(userId), repo.defaultPaymentAccountId(userId)]);
-    const r = paymentCommand(pay.at(1) ?? '', accounts, current);
-    if (r.setId) await repo.setDefaultPaymentAccount(userId, r.setId);
-    return reply(env, replyToken, [text(r.text)]);
+  if (t.startsWith('支払い')) {
+    const accounts = await repo.accounts(userId);
+    const name = paymentCommandName(t, accounts);
+    if (name !== null) {
+      const r = paymentCommand(name, accounts, await repo.defaultPaymentAccountId(userId, accounts));
+      if (r.setId) await repo.setDefaultPaymentAccount(userId, r.setId);
+      return reply(env, replyToken, [text(r.text)]);
+    }
   }
   if (/^(グラフ|アプリ|設定|家計簿)$/.test(t)) {
     // PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる
@@ -329,7 +330,11 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
     ]);
   }
   const ids: number[] = [];
-  for (const e of entries) ids.push(await repo.addEntry(userId, { ...e, source: 'text' }));
+  const payment = await repo.defaultPaymentAccountId(userId);
+  for (const e of entries) {
+    const paymentAccountId = usesDefaultPayment(e.type, 'text') ? payment : 0;
+    ids.push(await repo.addEntry(userId, { ...e, source: 'text', paymentAccountId }));
+  }
   if (ids.length === 1 && !failed.length) return replyRecorded(ctx, await repo.mustGetEntry(userId, ids[0]));
 
   const recorded = await Promise.all(ids.map((id) => repo.mustGetEntry(userId, id)));

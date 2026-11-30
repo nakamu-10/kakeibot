@@ -1,5 +1,6 @@
 import type { Account, AccountKind } from './assets';
 import type { EntryType } from './types';
+import { normalize } from './util';
 
 // 現金や口座振替は「預金・現金」の口座で表す（ADR 0019）
 const PAYMENT_KINDS = new Set<AccountKind>(['savings', 'emoney', 'card']);
@@ -9,10 +10,22 @@ export function paymentAccounts(accounts: Account[]): Account[] {
   return accounts.filter((a) => a.active && PAYMENT_KINDS.has(a.kind));
 }
 
-/** トークの「支払い ○○」で指した口座。大文字と小文字は区別しない */
+/** トークの「支払い ○○」で指した口座。全角と半角、大文字と小文字は区別しない */
 export function findPaymentAccount(name: string, accounts: Account[]): Account | undefined {
-  const key = name.trim().toLowerCase();
-  return paymentAccounts(accounts).find((a) => a.name.toLowerCase() === key);
+  const key = normalize(name).toLowerCase();
+  return paymentAccounts(accounts).find((a) => normalize(a.name).toLowerCase() === key);
+}
+
+/**
+ * トークの文が「支払い」「支払い ○○」の指示なら、○○（なければ空）を返す。指示でなければ null。
+ * 「支払い 3000」は記録として扱う。ただし「楽天カード2」のように数字で終わる口座の名前なら指示
+ */
+export function paymentCommandName(text: string, accounts: Account[]): string | null {
+  const m = /^支払い(?:方法)?(?:\s+(.+))?$/.exec(normalize(text));
+  if (!m) return null;
+  const name = m.at(1) ?? '';
+  if (findPaymentAccount(name, accounts)) return name;
+  return /\d\s*円?$/.test(name) ? null : name;
 }
 
 /** いつもの支払い方法。その口座を解約したり消したりしていたら、決めていない扱い（0） */

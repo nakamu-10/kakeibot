@@ -170,17 +170,16 @@ export class Repo {
       .run();
   }
 
-  // ---------- いつもの支払い方法（ADR 0019） ----------
-  /** 決めていないか、その口座を解約・削除していたら 0 */
-  async defaultPaymentAccountId(userId: string): Promise<number> {
-    const [r, accounts] = await Promise.all([
+  /** いつもの支払い方法（ADR 0019）。決めていないか、その口座を解約・削除していたら 0 */
+  async defaultPaymentAccountId(userId: string, accounts?: Account[]): Promise<number> {
+    const [r, list] = await Promise.all([
       this.db
         .prepare('SELECT default_payment_account_id AS id FROM users WHERE id = ?')
         .bind(userId)
         .first<{ id: number }>(),
-      this.accounts(userId),
+      accounts ?? this.accounts(userId),
     ]);
-    return defaultPayment(r?.id ?? 0, accounts);
+    return defaultPayment(r?.id ?? 0, list);
   }
 
   async setDefaultPaymentAccount(userId: string, accountId: number): Promise<void> {

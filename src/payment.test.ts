@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeAccount } from './assets';
-import { defaultPayment, findPaymentAccount, paymentAccounts, paymentCommand, usesDefaultPayment } from './payment';
+import {
+  defaultPayment,
+  findPaymentAccount,
+  paymentAccounts,
+  paymentCommand,
+  paymentCommandName,
+  usesDefaultPayment,
+} from './payment';
 
 const bank = sanitizeAccount({ id: 1, name: '銀行', kind: 'savings' });
 const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney' });
@@ -13,10 +20,30 @@ describe('paymentAccounts / findPaymentAccount', () => {
   it('支払い方法にできるのは、使っている預金・電子マネー・カード', () => {
     expect(paymentAccounts(accounts).map((a) => a.id)).toEqual([1, 2, 3]);
   });
-  it('名前で探す。大文字と小文字、前後の空白は区別しない', () => {
+  it('名前で探す。全角と半角、大文字と小文字、前後の空白は区別しない', () => {
     expect(findPaymentAccount(' paypay ', accounts)?.id).toBe(2);
+    expect(findPaymentAccount('ｐａｙｐａｙ', accounts)?.id).toBe(2);
+    expect(findPaymentAccount('PayPay', [sanitizeAccount({ id: 6, name: 'ＰａｙＰａｙ', kind: 'emoney' })])?.id).toBe(
+      6,
+    );
     expect(findPaymentAccount('NISA', accounts)).toBeUndefined();
     expect(findPaymentAccount('昔のカード', accounts)).toBeUndefined();
+  });
+});
+
+describe('paymentCommandName', () => {
+  const card2 = sanitizeAccount({ id: 7, name: '楽天カード2', kind: 'card' });
+  it('「支払い」「支払い ○○」は指示。金額で終わるものは記録', () => {
+    expect(paymentCommandName('支払い', accounts)).toBe('');
+    expect(paymentCommandName('支払い方法', accounts)).toBe('');
+    expect(paymentCommandName('支払い PayPay', accounts)).toBe('PayPay');
+    expect(paymentCommandName('支払い 3000', accounts)).toBeNull();
+    expect(paymentCommandName('支払い 家賃 60000円', accounts)).toBeNull();
+    expect(paymentCommandName('ランチ 800', accounts)).toBeNull();
+  });
+  it('数字で終わる口座の名前なら指示', () => {
+    expect(paymentCommandName('支払い 楽天カード2', [...accounts, card2])).toBe('楽天カード2');
+    expect(paymentCommandName('支払い 楽天カード2', accounts)).toBeNull();
   });
 });
 
