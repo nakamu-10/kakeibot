@@ -2,12 +2,12 @@ import type { Account, AccountKind } from './assets';
 import type { EntryType } from './types';
 import { normalize } from './util';
 
-// 現金や口座振替は「預金・現金」の口座で表す（ADR 0019）
-const PAYMENT_KINDS = new Set<AccountKind>(['savings', 'emoney', 'card']);
+/** 支払い方法にできる口座の種類。現金や口座振替は「預金・現金」の口座で表す（ADR 0019） */
+export const PAYMENT_KINDS: AccountKind[] = ['savings', 'emoney', 'card'];
 
 /** 支払い方法にできる口座 */
 export function paymentAccounts(accounts: Account[]): Account[] {
-  return accounts.filter((a) => a.active && PAYMENT_KINDS.has(a.kind));
+  return accounts.filter((a) => a.active && PAYMENT_KINDS.includes(a.kind));
 }
 
 /** いつもの支払い方法。その口座を解約したり消したりしていたら、決めていない扱い（0） */
