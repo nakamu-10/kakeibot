@@ -114,7 +114,7 @@ describe('accountChange / balanceChange', () => {
     const now = sanitizeAccount({ id: 2, name: 'NISA', kind: 'nisa' });
     const old = { id: 2, name: 'NISA', kind: 'nisa', active: true, memo: '' };
     expect(sameAccount(now, sanitizeAccount({ ...old }))).toBe(true);
-    expect(sanitizeAccount({ ...old })).toMatchObject({ closingDay: 0, paymentDay: 0, debitAccountId: 0 });
+    expect(sanitizeAccount({ ...old })).toMatchObject({ closingDay: 0, paymentDay: 0 });
   });
 });
 

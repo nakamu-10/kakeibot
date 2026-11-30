@@ -1,7 +1,7 @@
 import type { Repo } from './db';
 import { sameFixedCost, type FixedCost } from './fixed';
 import { sameGoal, type Goal } from './goals';
-import { ACCOUNT_KINDS, sameAccount, sanitizeAccount, withoutMissingDebit, type Account, type Balance } from './assets';
+import { ACCOUNT_KINDS, sameAccount, sanitizeAccount, type Account, type Balance } from './assets';
 import type { Entry } from './types';
 import { yen } from './util';
 
@@ -186,10 +186,8 @@ export async function undoBatch(
       same: (current, expected) => sameAccount(current, sanitizeAccount({ ...expected })),
       // 追加を取り消すときは、その後に入れた残高も消える
       remove: (id) => repo.deleteAccount(userId, id),
-      restore: async (a) =>
-        repo.restoreAccount(userId, withoutMissingDebit(sanitizeAccount({ ...a }), await repo.accounts(userId))),
-      save: async (a) =>
-        repo.saveAccount(userId, withoutMissingDebit(sanitizeAccount({ ...a }), await repo.accounts(userId))),
+      restore: (a) => repo.restoreAccount(userId, sanitizeAccount({ ...a })),
+      save: (a) => repo.saveAccount(userId, sanitizeAccount({ ...a })),
     } satisfies RecordStore<Account>,
   };
   for (const c of [...changes].sort((a, b) => b.id - a.id)) {

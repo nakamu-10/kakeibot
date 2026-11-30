@@ -15,10 +15,8 @@ import {
   ACCOUNT_KINDS,
   assetSummary,
   isInvestment,
-  cardsDebitingFrom,
   isLiability,
   mergeAccount,
-  validDebitAccount,
   type Account,
   type AccountKind,
   type Balance,
@@ -583,8 +581,7 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       description:
         '資産や借金の口座を登録する（id を省く）か、変える（id を渡す。省いた項目は今の値のまま）。' +
         '解約した口座は active を false にする（これまでの残高は残る。消すのは家計簿の画面から）。' +
-        'クレジットカード（card）は、締め日・支払日（31 は月末）と引き落とし口座の id も送る。0 にすると決めていない扱い。' +
-        'カードの引き落とし口座になっている口座は、借金やカードに変えられない。undo_changes で戻せる。',
+        'クレジットカード（card）は、締め日・支払日（31 は月末）も送る。0 にすると決めていない扱い。undo_changes で戻せる。',
       inputSchema: z.object({
         id: z.number().int().optional(),
         name: z.string().min(1).max(30),
@@ -595,7 +592,6 @@ export function createServer(env: McpEnv, userId: string): McpServer {
         memo: z.string().max(100).optional(),
         closingDay: z.number().int().min(0).max(31).optional().describe('カードの締め日'),
         paymentDay: z.number().int().min(0).max(31).optional().describe('カードの支払日'),
-        debitAccountId: z.number().int().min(0).optional().describe('カードの引き落とし口座の id（get_assets）'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -605,12 +601,6 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       if (args.id && !before) return error(`id ${args.id} の口座が見つかりません。`);
       // 省いた項目は入力に現れない（zod の optional）ので、前の値のまま残る
       const account = mergeAccount(before ?? undefined, { ...args, id: args.id ?? 0 });
-      if (!validDebitAccount(account, accounts))
-        return error(`引き落とし口座 id ${account.debitAccountId} が見つからないか、借金かカードの口座です。`);
-      if (isLiability(account.kind) && cardsDebitingFrom(account.id, accounts).length)
-        return error(
-          'この口座はカードの引き落とし口座になっているので、借金やカードに変えられません。先にカードを変えてください。',
-        );
       const saved = await repo.saveAccount(userId, account);
       await repo.recordChanges(userId, crypto.randomUUID(), [
         accountChange(before ? 'update' : 'insert', before, saved),

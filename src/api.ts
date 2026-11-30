@@ -4,23 +4,12 @@ import { verifyIdToken } from './line';
 import { json, monthOf, shiftMonth, todayJST } from './util';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from './fixed';
 import { loadGoals, sanitizeGoal } from './goals';
-import {
-  ACCOUNT_KINDS,
-  assetSummary,
-  balanceForm,
-  isInvestment,
-  isLiability,
-  cardsDebitingFrom,
-  mergeAccount,
-  validDebitAccount,
-} from './assets';
+import { ACCOUNT_KINDS, assetSummary, balanceForm, isInvestment, isLiability, mergeAccount } from './assets';
 import { undoBatch } from './changes';
 import { groupByParent, orderCategories, parentError, parentName } from './category';
 import { handleShiftApi } from './shift/api';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-
-const DEBIT_IN_USE = 'この口座は、カードの引き落とし口座になっています。先にカードの引き落とし口座を変えてください';
 
 /** LIFF画面から呼ばれるAPI（/api/...） */
 export async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
@@ -147,16 +136,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const accounts = await repo.accounts(userId);
     const before = accounts.find((x) => x.id === Number(body.id));
     if (Number(body.id) && !before) return json({ error: 'その口座は見つかりませんでした' }, 404);
-    const a = mergeAccount(before, body);
-    if (!validDebitAccount(a, accounts))
-      return json({ error: '引き落とし口座には、預金などの口座を選んでください' }, 400);
-    if (isLiability(a.kind) && cardsDebitingFrom(a.id, accounts).length) return json({ error: DEBIT_IN_USE }, 400);
-    return json(await repo.saveAccount(userId, a));
+    return json(await repo.saveAccount(userId, mergeAccount(before, body)));
   }
   const accountMatch = path.match(/^\/accounts\/(\d+)$/);
   if (method === 'DELETE' && accountMatch) {
-    if (cardsDebitingFrom(Number(accountMatch[1]), await repo.accounts(userId)).length)
-      return json({ error: DEBIT_IN_USE }, 400);
     await repo.deleteAccount(userId, Number(accountMatch[1]));
     return json({ ok: true });
   }

@@ -548,7 +548,7 @@ export class Repo {
   async accounts(userId: string): Promise<Account[]> {
     const r = await this.db
       .prepare(
-        `SELECT id, name, kind, active, memo, closing_day AS closingDay, payment_day AS paymentDay, debit_account_id AS debitAccountId
+        `SELECT id, name, kind, active, memo, closing_day AS closingDay, payment_day AS paymentDay
          FROM accounts WHERE user_id = ? ORDER BY active DESC, id`,
       )
       .bind(userId)
@@ -562,11 +562,11 @@ export class Repo {
 
   /** id が 0 なら足し、そうでなければ上書きする。保存したものを返す */
   async saveAccount(userId: string, a: Account): Promise<Account> {
-    const fields = [a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay, a.debitAccountId];
+    const fields = [a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay];
     if (a.id > 0) {
       const update = this.db
         .prepare(
-          `UPDATE accounts SET name = ?, kind = ?, active = ?, memo = ?, closing_day = ?, payment_day = ?, debit_account_id = ?
+          `UPDATE accounts SET name = ?, kind = ?, active = ?, memo = ?, closing_day = ?, payment_day = ?
            WHERE id = ? AND user_id = ?`,
         )
         .bind(...fields, a.id, userId);
@@ -575,8 +575,8 @@ export class Repo {
     }
     const r = await this.db
       .prepare(
-        `INSERT INTO accounts (name, kind, active, memo, closing_day, payment_day, debit_account_id, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO accounts (name, kind, active, memo, closing_day, payment_day, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .bind(...fields, userId)
       .first<{ id: number }>();
@@ -587,10 +587,6 @@ export class Repo {
   /** 口座と、その口座の残高をすべて消す */
   async deleteAccount(userId: string, id: number): Promise<void> {
     await this.db.batch([
-      // 画面と AI は引き落とし口座を消させない。取り消しで AI が足した口座を消すときだけ、ここで外れる
-      this.db
-        .prepare('UPDATE accounts SET debit_account_id = 0 WHERE user_id = ? AND debit_account_id = ?')
-        .bind(userId, id),
       this.db.prepare('DELETE FROM balances WHERE account_id = ? AND user_id = ?').bind(id, userId),
       this.db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').bind(id, userId),
     ]);
@@ -600,10 +596,10 @@ export class Repo {
   async restoreAccount(userId: string, a: Account): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO accounts (id, user_id, name, kind, active, memo, closing_day, payment_day, debit_account_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO accounts (id, user_id, name, kind, active, memo, closing_day, payment_day)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(a.id, userId, a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay, a.debitAccountId)
+      .bind(a.id, userId, a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay)
       .run();
   }
 

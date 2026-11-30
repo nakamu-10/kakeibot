@@ -165,7 +165,6 @@ CREATE TABLE IF NOT EXISTS accounts (
   memo       TEXT NOT NULL DEFAULT '',
   closing_day INTEGER NOT NULL DEFAULT 0,       -- カードの締め日（1〜31。31 は月末。0 は決めていない）
   payment_day INTEGER NOT NULL DEFAULT 0,       -- カードの支払日（同じ）
-  debit_account_id INTEGER NOT NULL DEFAULT 0,  -- カードの引き落とし口座（accounts.id。0 は決めていない）
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

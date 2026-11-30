@@ -34,10 +34,9 @@ export interface Account {
   /** 解約した口座は false（これまでの残高は残す） */
   active: boolean;
   memo: string;
-  /** カードだけ。締め日・支払日（1〜31。31 は月末。0 は決めていない）と、引き落とし口座の id（0 は決めていない） */
+  /** カードだけ。締め日・支払日（1〜31。31 は月末。0 は決めていない） */
   closingDay: number;
   paymentDay: number;
-  debitAccountId: number;
 }
 
 export interface Balance {
@@ -62,7 +61,6 @@ export function sanitizeAccount(input: Record<string, unknown>): Account {
   const id = intIn(input.id, 1, Number.MAX_SAFE_INTEGER);
   const kind = isKind(input.kind) ? input.kind : 'savings';
   const card = kind === 'card';
-  const debitAccountId = card ? intIn(input.debitAccountId, 1, Number.MAX_SAFE_INTEGER) : 0;
   return {
     id,
     name: (typeof input.name === 'string' ? input.name.trim() : '').slice(0, 30) || '口座',
@@ -71,29 +69,12 @@ export function sanitizeAccount(input: Record<string, unknown>): Account {
     memo: (typeof input.memo === 'string' ? input.memo.trim() : '').slice(0, 100),
     closingDay: card ? intIn(input.closingDay, 1, 31) : 0,
     paymentDay: card ? intIn(input.paymentDay, 1, 31) : 0,
-    debitAccountId: debitAccountId === id ? 0 : debitAccountId,
   };
 }
 
 /** 直すときに、入力にない項目（画面が送らないカードの締め日など）は今の値のままにする */
 export function mergeAccount(before: Account | undefined, input: Record<string, unknown>): Account {
   return sanitizeAccount({ ...before, ...input });
-}
-
-/** その口座を引き落とし口座にしているカード。あるうちは、その口座を消したり借金・カードに変えたりしない */
-export function cardsDebitingFrom(id: number, accounts: Account[]): Account[] {
-  return accounts.filter((a) => a.kind === 'card' && a.debitAccountId === id && a.id !== id);
-}
-
-/** 取り消しで前の値に戻すとき、その後に消えた口座を引き落とし口座に戻さない */
-export function withoutMissingDebit(a: Account, accounts: Account[]): Account {
-  return validDebitAccount(a, accounts) ? a : { ...a, debitAccountId: 0 };
-}
-
-/** カードの引き落とし口座が、ほかの口座のうち借金でもカードでもないものか（決めていなければ問題なし） */
-export function validDebitAccount(a: Account, accounts: Account[]): boolean {
-  if (!a.debitAccountId) return true;
-  return accounts.some((x) => x.id === a.debitAccountId && !isLiability(x.kind));
 }
 
 export function sameAccount(a: Account, b: Account): boolean {
@@ -103,8 +84,7 @@ export function sameAccount(a: Account, b: Account): boolean {
     a.active === b.active &&
     a.memo === b.memo &&
     a.closingDay === b.closingDay &&
-    a.paymentDay === b.paymentDay &&
-    a.debitAccountId === b.debitAccountId
+    a.paymentDay === b.paymentDay
   );
 }
 
