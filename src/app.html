@@ -668,6 +668,26 @@
           ><span>種類</span
           ><select id="as-kind"></select
         ></label>
+        <div class="inline" id="as-card-fields">
+          <label class="field" style="flex: 1"
+            ><span>締め日</span
+            ><select id="as-closing"></select
+          ></label>
+          <label class="field" style="flex: 1"
+            ><span>支払日</span
+            ><select id="as-payday"></select
+          ></label>
+        </div>
+        <div id="as-word-fields">
+          <label class="field"
+            ><span>呼び名（「ランチ 800 ペイペイ」の「ペイペイ」）</span
+            ><input id="as-aliases" maxlength="100" placeholder="ペイペイ、pp"
+          /></label>
+          <label class="field"
+            ><span>店の言葉（メモや店名にあれば、この口座にする。「、」で区切る）</span
+            ><input id="as-store-words" maxlength="100" placeholder="メルカリ、楽天"
+          /></label>
+        </div>
         <label class="switch" id="as-closed-row">
           <span>解約した（これまでの残高は残す）</span>
           <input id="as-closed" type="checkbox" />
@@ -1303,6 +1323,17 @@
           .map(([k, label]) => `<option value="${k}">${esc(label)}</option>`)
           .join('');
         $('as-kind').value = a ? a.kind : 'savings';
+        const days =
+          '<option value="0">決めていない</option>' +
+          Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}">${i + 1}日</option>`).join('') +
+          '<option value="31">月末</option>';
+        $('as-closing').innerHTML = days;
+        $('as-payday').innerHTML = days;
+        $('as-closing').value = String(a?.closingDay ?? 0);
+        $('as-payday').value = String(a?.paymentDay ?? 0);
+        $('as-aliases').value = a?.aliases ?? '';
+        $('as-store-words').value = a?.storeWords ?? '';
+        showAccountFields();
         $('as-closed').checked = !!a && !a.active;
         $('as-closed-row').style.display = a ? '' : 'none';
         $('as-delete').style.display = a ? '' : 'none';
@@ -1310,6 +1341,13 @@
         $('as-actions').classList.toggle('two', !!a);
         $('account-sheet').showModal();
       }
+      // 締め日・支払日はカードだけ、呼び名と店の言葉は支払い方法にできる種類だけ
+      function showAccountFields() {
+        const kind = $('as-kind').value;
+        $('as-card-fields').style.display = kind === 'card' ? '' : 'none';
+        $('as-word-fields').style.display = data.payment.kinds.includes(kind) ? '' : 'none';
+      }
+      $('as-kind').onchange = showAccountFields;
       window.openAccount = (id) => openAccountSheet(data.assets.accounts.find((x) => x.id === id));
       $('account-new').onclick = () => openAccountSheet(null);
 
@@ -1325,6 +1363,10 @@
             kind: $('as-kind').value,
             active: !$('as-closed').checked,
             memo: editingAccount?.memo ?? '',
+            closingDay: Number($('as-closing').value),
+            paymentDay: Number($('as-payday').value),
+            aliases: $('as-aliases').value,
+            storeWords: $('as-store-words').value,
           }),
         });
         $('account-sheet').close();

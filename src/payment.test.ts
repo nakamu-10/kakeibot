@@ -12,8 +12,8 @@ import {
 } from './payment';
 
 const bank = sanitizeAccount({ id: 1, name: '銀行', kind: 'savings' });
-const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney', aliases: 'ペイペイ, pp' });
-const card = sanitizeAccount({ id: 3, name: 'カードA', kind: 'card', storeWords: 'メルカリ,楽天' });
+const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney', aliases: 'ペイペイ，pp' });
+const card = sanitizeAccount({ id: 3, name: 'カードA', kind: 'card', storeWords: 'メルカリ、楽天' });
 const nisa = sanitizeAccount({ id: 4, name: 'NISA', kind: 'nisa' });
 const closed = sanitizeAccount({ id: 5, name: '昔のカード', kind: 'card', active: false });
 const accounts = [bank, paypay, card, nisa, closed];
@@ -69,6 +69,12 @@ describe('splitPaymentWord', () => {
     expect(splitPaymentWord('ランチ 800 PP', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 2 });
     expect(splitPaymentWord('ランチ 800 カードA', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 3 });
   });
+  it('呼び名は「,」「，」「、」と空白のどれで区切ってもよい', () => {
+    for (const aliases of ['ペイペイ,pp', 'ペイペイ，pp', 'ペイペイ、pp', 'ペイペイ pp']) {
+      const a = sanitizeAccount({ id: 9, name: '電子マネー', kind: 'emoney', aliases });
+      expect(splitPaymentWord('ランチ 800 pp', [a]).accountId).toBe(9);
+    }
+  });
   it('外すと金額だけになるときは、その語をメモに残す', () => {
     expect(splitPaymentWord('カードA 3000', accounts)).toEqual({
       rest: 'カードA 3000',
@@ -111,6 +117,24 @@ describe('choosePayment', () => {
     expect(choosePayment({ ...lunch, memo: '本', store: '楽天ブックス' }, 0, pay)).toBe(3);
     expect(choosePayment({ ...lunch, memo: 'メルカリ 服' }, 2, pay)).toBe(2);
     expect(choosePayment(lunch, 0, pay)).toBe(1);
+  });
+  it('店の言葉は「,」「，」「、」だけで区切り、空白はその言葉の一部', () => {
+    const prime = sanitizeAccount({ id: 9, name: 'カードB', kind: 'card', storeWords: 'Amazon Prime、ユニクロ' });
+    const pay2 = { accounts: [prime], defaultId: 0 };
+    expect(choosePayment({ ...lunch, memo: 'Amazon Prime 年会費' }, 0, pay2)).toBe(9);
+    expect(choosePayment({ ...lunch, memo: 'ユニクロ シャツ' }, 0, pay2)).toBe(9);
+    expect(choosePayment({ ...lunch, memo: 'Prime Video' }, 0, pay2)).toBe(0);
+    expect(choosePayment({ ...lunch, memo: 'Amazon 本' }, 0, pay2)).toBe(0);
+  });
+  it('店の言葉は「,」「，」でも区切れ、空白の数は気にしない。店名とメモはつながない', () => {
+    const prime = (storeWords: string) => ({
+      accounts: [sanitizeAccount({ id: 9, name: 'カードB', kind: 'card', storeWords })],
+      defaultId: 0,
+    });
+    expect(choosePayment({ ...lunch, memo: 'ユニクロ' }, 0, prime('Amazon Prime,ユニクロ'))).toBe(9);
+    expect(choosePayment({ ...lunch, memo: 'ユニクロ' }, 0, prime('Amazon Prime，ユニクロ'))).toBe(9);
+    expect(choosePayment({ ...lunch, memo: 'Amazon Prime 年会費' }, 0, prime('Amazon  Prime'))).toBe(9);
+    expect(choosePayment({ ...lunch, store: 'Amazon', memo: 'Prime 年会費' }, 0, prime('Amazon Prime'))).toBe(0);
   });
   it('収入と自動の記録には付けない。使えない口座を指していたら、いつもの支払い方法', () => {
     expect(choosePayment({ ...lunch, type: 'income' }, 2, pay)).toBe(0);

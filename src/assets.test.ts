@@ -43,6 +43,11 @@ describe('sanitizeAccount', () => {
       paymentDay: 0,
     });
   });
+  it('呼び名と店の言葉は、支払い方法にできる種類だけが持つ', () => {
+    const input = { aliases: 'ペイペイ', storeWords: 'メルカリ' };
+    expect(sanitizeAccount({ ...input, kind: 'emoney' })).toMatchObject(input);
+    expect(sanitizeAccount({ ...input, kind: 'nisa' })).toMatchObject({ aliases: '', storeWords: '' });
+  });
   it('借金とカードは借金として数える', () => {
     expect(isLiability('card')).toBe(true);
     expect(isLiability('debt')).toBe(true);

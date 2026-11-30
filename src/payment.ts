@@ -2,12 +2,12 @@ import type { Account, AccountKind } from './assets';
 import type { EntryType } from './types';
 import { normalize } from './util';
 
-// 現金や口座振替は「預金・現金」の口座で表す（ADR 0019）
-const PAYMENT_KINDS = new Set<AccountKind>(['savings', 'emoney', 'card']);
+/** 支払い方法にできる口座の種類。現金や口座振替は「預金・現金」の口座で表す（ADR 0019） */
+export const PAYMENT_KINDS: AccountKind[] = ['savings', 'emoney', 'card'];
 
 /** 支払い方法にできる口座 */
 export function paymentAccounts(accounts: Account[]): Account[] {
-  return accounts.filter((a) => a.active && PAYMENT_KINDS.has(a.kind));
+  return accounts.filter((a) => a.active && PAYMENT_KINDS.includes(a.kind));
 }
 
 /** いつもの支払い方法。その口座を解約したり消したりしていたら、決めていない扱い（0） */
@@ -25,14 +25,18 @@ export function usesDefaultPayment(type: EntryType, source: string): boolean {
   return type === 'expense' && ['text', 'receipt', 'app', 'ai'].includes(source);
 }
 
-const words = (list: string) =>
-  list
-    .split(',')
-    .map((w) => normalize(w).toLowerCase())
-    .filter(Boolean);
+/** 比べるために、全角と半角・大文字と小文字をそろえ、続いた空白を1つにする */
+const fold = (s: string) => normalize(s).toLowerCase().replace(/\s+/g, ' ');
+
+const words = (list: string, separator: RegExp) => list.split(separator).map(fold).filter(Boolean);
+
+// 日本語では「、」や全角の「，」で区切ることが多い。呼び名は1語ずつ比べるので、空白でも区切る
+const ALIAS_SEPARATOR = /[,，、\s]+/;
+// 店の言葉は含まれるかで比べるので、空白では区切らない（「Amazon Prime」が「Prime」だけに当たらないように）
+const STORE_WORD_SEPARATOR = /[,，、]/;
 
 /** 支払い方法として口座を指す言葉。口座の名前と呼び名 */
-const namesOf = (a: Account) => [normalize(a.name).toLowerCase(), ...words(a.aliases)];
+const namesOf = (a: Account) => [fold(a.name), ...words(a.aliases, ALIAS_SEPARATOR)];
 
 /**
  * 1行の終わりか頭の語が口座の名前か呼び名なら、その語（word）を外して口座の id を返す（「ランチ 800 ペイペイ」）。
@@ -49,7 +53,7 @@ export function splitPaymentWord(
   if (tokens.length < 2) return none;
   const choices = paymentAccounts(accounts);
   for (const i of [tokens.length - 1, 0]) {
-    const word = normalize(tokens[i]).toLowerCase();
+    const word = fold(tokens[i]);
     const hit = choices.find((a) => namesOf(a).includes(word));
     if (!hit) continue;
     const rest = tokens.filter((_, j) => j !== i).join(' ');
@@ -73,8 +77,11 @@ export function choosePayment(
   if (!usesDefaultPayment(e.type, e.source)) return 0;
   const choices = paymentAccounts(accounts);
   if (choices.some((a) => a.id === chosenId)) return chosenId;
-  const where = normalize(`${e.store} ${e.memo}`).toLowerCase();
-  const byStore = choices.find((a) => words(a.storeWords).some((w) => where.includes(w)));
+  // 店名とメモは別々に比べる。つなぐと、店名「Amazon」とメモ「Prime」が「Amazon Prime」に当たる
+  const places = [e.store, e.memo].map(fold);
+  const byStore = choices.find((a) =>
+    words(a.storeWords, STORE_WORD_SEPARATOR).some((w) => places.some((p) => p.includes(w))),
+  );
   return byStore?.id ?? defaultPayment(defaultId, accounts);
 }
 

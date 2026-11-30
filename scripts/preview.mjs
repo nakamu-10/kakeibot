@@ -133,6 +133,7 @@ function summary(month) {
     balanceRemind: true,
     payment: {
       defaultId: 5,
+      kinds: ['savings', 'emoney', 'card'],
       choices: accounts
         .filter((a) => ['savings', 'emoney', 'card'].includes(a.kind))
         .map(({ id, name }) => ({ id, name })),
@@ -243,8 +244,28 @@ let accounts = [
   { id: 1, name: 'ゆうちょ', kind: 'savings', active: true, memo: '', balance: 320000, month: thisMonth },
   { id: 2, name: '楽天証券 NISA', kind: 'nisa', active: true, memo: '', balance: 160000, month: thisMonth },
   { id: 3, name: '奨学金', kind: 'debt', active: true, memo: '', balance: 480000, month: '2026-10' },
-  { id: 4, name: 'PayPay', kind: 'emoney', active: true, memo: '', balance: 6000, month: thisMonth },
-  { id: 5, name: 'カード', kind: 'card', active: true, memo: '', balance: 32000, month: thisMonth },
+  {
+    id: 4,
+    name: 'PayPay',
+    kind: 'emoney',
+    active: true,
+    memo: '',
+    aliases: 'ペイペイ',
+    balance: 6000,
+    month: thisMonth,
+  },
+  {
+    id: 5,
+    name: 'カード',
+    kind: 'card',
+    active: true,
+    memo: '',
+    closingDay: 31,
+    paymentDay: 27,
+    storeWords: 'メルカリ',
+    balance: 32000,
+    month: thisMonth,
+  },
 ];
 function previewAssets() {
   const assets = accounts.filter((a) => !isLiability(a.kind)).reduce((t, a) => t + a.balance, 0);
