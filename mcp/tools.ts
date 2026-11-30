@@ -21,7 +21,7 @@ import {
   type AccountKind,
   type Balance,
 } from '../src/assets';
-import { paymentFor } from '../src/payment';
+import { choosePayment, unusablePaymentId } from '../src/payment';
 import { loadGoals, sanitizeGoal } from '../src/goals';
 import { financialOverview } from '../src/overview';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from '../src/fixed';
@@ -274,6 +274,13 @@ export function createServer(env: McpEnv, userId: string): McpServer {
               amount: z.number().int().positive().describe('金額（円）'),
               memo: z.string().max(100).optional().describe('何に使ったか（例: ランチ）'),
               store: z.string().max(50).optional().describe('店名'),
+              paymentAccountId: z
+                .number()
+                .int()
+                .optional()
+                .describe(
+                  '払った口座の id（get_assets。使っている預金・電子マネー・カード）。省くと、口座の店の言葉か、いつもの支払い方法になる。収入には付かない',
+                ),
             }),
           )
           .min(1)
@@ -290,10 +297,16 @@ export function createServer(env: McpEnv, userId: string): McpServer {
         );
       }
       const today = todayJST();
-      const payment = await repo.defaultPaymentAccountId(userId);
+      const pay = await repo.paymentContext(userId);
+      const typed = entries.map((e) => ({ ...e, type: cats.find((c) => c.name === e.category)?.type ?? 'expense' }));
+      const wrongPayment = unusablePaymentId(typed, pay.accounts);
+      if (wrongPayment) {
+        return error(
+          `id ${wrongPayment} の口座は支払い方法にできません（使っている預金・電子マネー・カードだけ）。get_assets の id を使ってください。何も記録していません。`,
+        );
+      }
       const added = [];
-      for (const e of entries) {
-        const type = cats.find((c) => c.name === e.category)?.type ?? 'expense';
+      for (const { type, ...e } of typed) {
         const id = await repo.addEntry(userId, {
           type,
           category: e.category,
@@ -302,7 +315,11 @@ export function createServer(env: McpEnv, userId: string): McpServer {
           store: e.store ?? '',
           date: e.date ?? today,
           source: 'ai',
-          paymentAccountId: paymentFor(type, 'ai', payment),
+          paymentAccountId: choosePayment(
+            { type, source: 'ai', memo: e.memo ?? '', store: e.store ?? '' },
+            e.paymentAccountId ?? 0,
+            pay,
+          ),
         });
         added.push(await repo.mustGetEntry(userId, id));
       }
@@ -595,6 +612,18 @@ export function createServer(env: McpEnv, userId: string): McpServer {
         memo: z.string().max(100).optional(),
         closingDay: z.number().int().min(0).max(31).optional().describe('カードの締め日'),
         paymentDay: z.number().int().min(0).max(31).optional().describe('カードの支払日'),
+        aliases: z
+          .string()
+          .max(100)
+          .optional()
+          .describe(
+            '支払い方法として指す言葉（カンマ区切り。例「ペイペイ,paypay」）。トークの1行の頭か終わりに書くと、この口座で払ったことになる',
+          ),
+        storeWords: z
+          .string()
+          .max(100)
+          .optional()
+          .describe('メモや店名にこの言葉があれば、この口座で払ったことにする（カンマ区切り）'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

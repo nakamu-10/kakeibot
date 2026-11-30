@@ -20,6 +20,8 @@ describe('sanitizeAccount', () => {
       memo: '',
       closingDay: 0,
       paymentDay: 0,
+      aliases: '',
+      storeWords: '',
     });
     expect(sanitizeAccount({ kind: 'gold', active: false })).toMatchObject({
       name: '口座',

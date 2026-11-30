@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   memo       TEXT NOT NULL DEFAULT '',
   closing_day INTEGER NOT NULL DEFAULT 0,       -- カードの締め日（1〜31。31 は月末。0 は決めていない）
   payment_day INTEGER NOT NULL DEFAULT 0,       -- カードの支払日（同じ）
+  aliases    TEXT NOT NULL DEFAULT '',          -- 支払い方法として指す言葉（カンマ区切り。ADR 0019）
+  store_words TEXT NOT NULL DEFAULT '',         -- メモや店名にあれば、この口座で払ったことにする言葉（カンマ区切り）
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

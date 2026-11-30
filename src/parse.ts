@@ -1,4 +1,6 @@
 import type { EntryType } from './types';
+import type { Account } from './assets';
+import { splitPaymentWord } from './payment';
 import { normalize } from './util';
 
 export interface CategoryLite {
@@ -155,6 +157,25 @@ export function parseEntry(input: string, categories: CategoryLite[]): ParsedEnt
   return { type: 'expense', category: other?.name ?? 'その他', amount, memo: label };
 }
 
+/**
+ * 支払い方法の語（「ランチ 800 ペイペイ」）を外してから読む。chosenPaymentId は、その語で指した口座（なければ 0）。
+ * 収入には支払い方法を付けないので、外した語はメモに戻す（「バイト代 42000 PayPay」）
+ */
+export function parseWithPayment(
+  input: string,
+  categories: CategoryLite[],
+  accounts: Account[],
+): (ParsedEntry & { chosenPaymentId: number }) | null {
+  const { rest, word, atHead, accountId } = splitPaymentWord(input, accounts);
+  const parsed = parseEntry(rest, categories);
+  if (!parsed) return null;
+  if (parsed.type === 'income' && word) {
+    const memo = atHead ? [word, parsed.memo] : [parsed.memo, word];
+    return { ...parsed, memo: memo.filter(Boolean).join(' '), chosenPaymentId: 0 };
+  }
+  return { ...parsed, chosenPaymentId: accountId };
+}
+
 /** 金額だけの入力（「6500」「6,500円」）。normalize 済みの文字列を受け取る */
 export function parseAmountOnly(t: string): number | null {
   const m = /^(\d{1,9})\s*円?$/.exec(t);
@@ -165,7 +186,8 @@ export function parseAmountOnly(t: string): number | null {
 /** 1通でまとめて記録できる行数 */
 const MAX_LINES = 30;
 
-export type LineEntry = ParsedEntry & { date: string };
+/** chosenPaymentId は、行の頭か終わりの語で指した支払い方法の口座（なければ 0） */
+export type LineEntry = ParsedEntry & { date: string; chosenPaymentId: number };
 
 /**
  * 改行で区切った複数の記録を1行ずつ読む。
@@ -175,6 +197,7 @@ export function parseLines(
   input: string,
   categories: CategoryLite[],
   today: string,
+  accounts: Account[] = [],
 ): { entries: LineEntry[]; failed: string[] } {
   const entries: LineEntry[] = [];
   const failed: string[] = [];
@@ -191,7 +214,7 @@ export function parseLines(
       base = date;
       continue;
     }
-    const parsed = parseEntry(rest, categories);
+    const parsed = parseWithPayment(rest, categories, accounts);
     if (parsed) entries.push({ ...parsed, date: rest === line ? base : date });
     else failed.push(line);
   }
