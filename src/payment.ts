@@ -39,8 +39,11 @@ const namesOf = (a: Account) => [normalize(a.name).toLowerCase(), ...words(a.ali
  * 文の途中は見ない。メモの中の言葉を取り違えないため（ADR 0019）。
  * 外すと金額だけになるとき（「楽天 3000」）は、その語をメモに残す
  */
-export function splitPaymentWord(line: string, accounts: Account[]): { rest: string; word: string; accountId: number } {
-  const none = { rest: line, word: '', accountId: 0 };
+export function splitPaymentWord(
+  line: string,
+  accounts: Account[],
+): { rest: string; word: string; atHead: boolean; accountId: number } {
+  const none = { rest: line, word: '', atHead: false, accountId: 0 };
   const tokens = line.trim().split(/\s+/);
   if (tokens.length < 2) return none;
   const choices = paymentAccounts(accounts);
@@ -49,8 +52,8 @@ export function splitPaymentWord(line: string, accounts: Account[]): { rest: str
     const hit = choices.find((a) => namesOf(a).includes(word));
     if (!hit) continue;
     const rest = tokens.filter((_, j) => j !== i).join(' ');
-    if (/^\d+\s*円?$/.test(rest)) return { rest: line, word: '', accountId: hit.id };
-    return { rest, word: tokens[i], accountId: hit.id };
+    if (/^\d+\s*円?$/.test(rest)) return { ...none, accountId: hit.id };
+    return { rest, word: tokens[i], atHead: i === 0, accountId: hit.id };
   }
   return none;
 }
@@ -72,6 +75,19 @@ export function choosePayment(
   const where = normalize(`${e.store} ${e.memo}`).toLowerCase();
   const byStore = choices.find((a) => words(a.storeWords).some((w) => where.includes(w)));
   return byStore?.id ?? defaultPayment(defaultId, accounts);
+}
+
+/**
+ * AI が指した支払い方法のうち、使えない口座の id（すべて使えれば undefined）。
+ * 0 は指していない扱い。支払い方法を付けない収入の行は見ない
+ */
+export function unusablePaymentId(
+  entries: { type: EntryType; paymentAccountId?: number }[],
+  accounts: Account[],
+): number | undefined {
+  const usable = new Set(paymentAccounts(accounts).map((a) => a.id));
+  return entries.find((e) => e.type === 'expense' && e.paymentAccountId && !usable.has(e.paymentAccountId))
+    ?.paymentAccountId;
 }
 
 /** 記録の返信に添える支払い方法。いつもの支払い方法と同じか、決めていなければ空 */

@@ -7,6 +7,7 @@ import {
   paymentAccounts,
   paymentNote,
   splitPaymentWord,
+  unusablePaymentId,
   usesDefaultPayment,
 } from './payment';
 
@@ -57,14 +58,24 @@ describe('splitPaymentWord', () => {
     expect(splitPaymentWord('ランチ 800 ペイペイ', accounts)).toEqual({
       rest: 'ランチ 800',
       word: 'ペイペイ',
+      atHead: false,
       accountId: 2,
     });
-    expect(splitPaymentWord('ＰａｙＰａｙ ランチ 800', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 2 });
+    expect(splitPaymentWord('ＰａｙＰａｙ ランチ 800', accounts)).toMatchObject({
+      rest: 'ランチ 800',
+      atHead: true,
+      accountId: 2,
+    });
     expect(splitPaymentWord('ランチ 800 PP', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 2 });
     expect(splitPaymentWord('ランチ 800 カードA', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 3 });
   });
   it('外すと金額だけになるときは、その語をメモに残す', () => {
-    expect(splitPaymentWord('カードA 3000', accounts)).toEqual({ rest: 'カードA 3000', word: '', accountId: 3 });
+    expect(splitPaymentWord('カードA 3000', accounts)).toEqual({
+      rest: 'カードA 3000',
+      word: '',
+      atHead: false,
+      accountId: 3,
+    });
     expect(splitPaymentWord('ペイペイ 500円', accounts)).toMatchObject({ rest: 'ペイペイ 500円', accountId: 2 });
     expect(splitPaymentWord('ペイペイ 800 円', accounts)).toMatchObject({ rest: 'ペイペイ 800 円', accountId: 2 });
   });
@@ -72,13 +83,20 @@ describe('splitPaymentWord', () => {
     expect(splitPaymentWord('ランチ ペイペイ 800', accounts)).toEqual({
       rest: 'ランチ ペイペイ 800',
       word: '',
+      atHead: false,
       accountId: 0,
     });
-    expect(splitPaymentWord('ペイペイ', accounts)).toEqual({ rest: 'ペイペイ', word: '', accountId: 0 });
-    expect(splitPaymentWord('本 1200 NISA', accounts)).toEqual({ rest: '本 1200 NISA', word: '', accountId: 0 });
+    expect(splitPaymentWord('ペイペイ', accounts)).toEqual({ rest: 'ペイペイ', word: '', atHead: false, accountId: 0 });
+    expect(splitPaymentWord('本 1200 NISA', accounts)).toEqual({
+      rest: '本 1200 NISA',
+      word: '',
+      atHead: false,
+      accountId: 0,
+    });
     expect(splitPaymentWord('本 1200 昔のカード', accounts)).toEqual({
       rest: '本 1200 昔のカード',
       word: '',
+      atHead: false,
       accountId: 0,
     });
   });
@@ -109,5 +127,19 @@ describe('paymentNote', () => {
     expect(paymentNote(3, pay)).toBe('');
     expect(paymentNote(0, pay)).toBe('');
     expect(paymentNote(99, pay)).toBe('');
+  });
+});
+
+describe('unusablePaymentId', () => {
+  const expense = (paymentAccountId?: number) => ({ type: 'expense' as const, paymentAccountId });
+  it('支出の行で、使えない口座を指していたらその id', () => {
+    expect(unusablePaymentId([expense(2), expense(3)], accounts)).toBeUndefined();
+    expect(unusablePaymentId([expense(2), expense(99)], accounts)).toBe(99);
+    expect(unusablePaymentId([expense(4)], accounts)).toBe(4);
+    expect(unusablePaymentId([expense(5)], accounts)).toBe(5);
+  });
+  it('指していない行（省いた・0）と、収入の行は見ない', () => {
+    expect(unusablePaymentId([expense(), expense(0)], accounts)).toBeUndefined();
+    expect(unusablePaymentId([{ type: 'income', paymentAccountId: 4 }, expense(2)], accounts)).toBeUndefined();
   });
 });

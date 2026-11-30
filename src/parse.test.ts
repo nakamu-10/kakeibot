@@ -154,8 +154,11 @@ describe('parseLines', () => {
   });
   it('収入には支払い方法を付けず、外した語をメモに戻す', () => {
     const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney' });
-    const r = parseLines(lines('バイト代 42000 PayPay'), DEFAULT_CATEGORIES, today, [paypay]);
-    expect(r.entries).toMatchObject([{ type: 'income', amount: 42000, memo: 'バイト代 PayPay', chosenPaymentId: 0 }]);
+    const r = parseLines(lines('バイト代 42000 PayPay', 'PayPay バイト代 42000'), DEFAULT_CATEGORIES, today, [paypay]);
+    expect(r.entries).toMatchObject([
+      { type: 'income', amount: 42000, memo: 'バイト代 PayPay', chosenPaymentId: 0 },
+      { type: 'income', amount: 42000, memo: 'PayPay バイト代', chosenPaymentId: 0 },
+    ]);
   });
 });
 

@@ -21,7 +21,7 @@ import {
   type AccountKind,
   type Balance,
 } from '../src/assets';
-import { choosePayment, paymentAccounts } from '../src/payment';
+import { choosePayment, unusablePaymentId } from '../src/payment';
 import { loadGoals, sanitizeGoal } from '../src/goals';
 import { financialOverview } from '../src/overview';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from '../src/fixed';
@@ -298,16 +298,15 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       }
       const today = todayJST();
       const pay = await repo.paymentContext(userId);
-      const usable = new Set(paymentAccounts(pay.accounts).map((a) => a.id));
-      const wrongPayment = entries.find((e) => e.paymentAccountId !== undefined && !usable.has(e.paymentAccountId));
+      const typed = entries.map((e) => ({ ...e, type: cats.find((c) => c.name === e.category)?.type ?? 'expense' }));
+      const wrongPayment = unusablePaymentId(typed, pay.accounts);
       if (wrongPayment) {
         return error(
-          `id ${wrongPayment.paymentAccountId} の口座は支払い方法にできません（使っている預金・電子マネー・カードだけ）。get_assets の id を使ってください。何も記録していません。`,
+          `id ${wrongPayment} の口座は支払い方法にできません（使っている預金・電子マネー・カードだけ）。get_assets の id を使ってください。何も記録していません。`,
         );
       }
       const added = [];
-      for (const e of entries) {
-        const type = cats.find((c) => c.name === e.category)?.type ?? 'expense';
+      for (const { type, ...e } of typed) {
         const id = await repo.addEntry(userId, {
           type,
           category: e.category,

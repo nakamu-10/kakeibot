@@ -166,11 +166,12 @@ export function parseWithPayment(
   categories: CategoryLite[],
   accounts: Account[],
 ): (ParsedEntry & { chosenPaymentId: number }) | null {
-  const { rest, word, accountId } = splitPaymentWord(input, accounts);
+  const { rest, word, atHead, accountId } = splitPaymentWord(input, accounts);
   const parsed = parseEntry(rest, categories);
   if (!parsed) return null;
   if (parsed.type === 'income' && word) {
-    return { ...parsed, memo: [parsed.memo, word].filter(Boolean).join(' '), chosenPaymentId: 0 };
+    const memo = atHead ? [word, parsed.memo] : [parsed.memo, word];
+    return { ...parsed, memo: memo.filter(Boolean).join(' '), chosenPaymentId: 0 };
   }
   return { ...parsed, chosenPaymentId: accountId };
 }
