@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sanitizeAccount } from './assets';
 import { DEFAULT_CATEGORIES, extractDate, parseAmountOnly, parseEntry, parseLines } from './parse';
 import { extractInteractionText, parseReceiptJson, receiptModels, shouldTryNextModel } from './receipt';
 
@@ -115,8 +116,8 @@ describe('parseLines', () => {
   it('1行に1件ずつ読み、読めない行は failed に入れる', () => {
     const r = parseLines(lines('ランチ 800', '', 'コンビニ 350', 'あいうえお'), DEFAULT_CATEGORIES, today);
     expect(r.entries).toEqual([
-      { type: 'expense', category: '食費', amount: 800, memo: 'ランチ', date: today },
-      { type: 'expense', category: '食費', amount: 350, memo: 'コンビニ', date: today },
+      { type: 'expense', category: '食費', amount: 800, memo: 'ランチ', date: today, chosenPaymentId: 0 },
+      { type: 'expense', category: '食費', amount: 350, memo: 'コンビニ', date: today, chosenPaymentId: 0 },
     ]);
     expect(r.failed).toEqual(['あいうえお']);
   });
@@ -136,6 +137,20 @@ describe('parseLines', () => {
   it('収入も混ぜられる', () => {
     const r = parseLines(lines('+給料 50000', 'ランチ 800'), DEFAULT_CATEGORIES, today);
     expect(r.entries.map((e) => e.type)).toEqual(['income', 'expense']);
+  });
+  it('行の終わりか頭の口座の名前・呼び名を支払い方法にし、メモから外す', () => {
+    const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney', aliases: 'ペイペイ' });
+    const r = parseLines(
+      lines('昨日 ランチ 800 ペイペイ', 'PayPay コンビニ 350', '本 1200'),
+      DEFAULT_CATEGORIES,
+      today,
+      [paypay],
+    );
+    expect(r.entries.map((e) => [e.date, e.memo, e.amount, e.chosenPaymentId])).toEqual([
+      ['2026-11-27', 'ランチ', 800, 2],
+      ['2026-11-28', 'コンビニ', 350, 2],
+      ['2026-11-28', '本', 1200, 0],
+    ]);
   });
 });
 

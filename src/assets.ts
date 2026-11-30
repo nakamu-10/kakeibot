@@ -37,6 +37,10 @@ export interface Account {
   /** カードだけ。締め日・支払日（1〜31。31 は月末。0 は決めていない） */
   closingDay: number;
   paymentDay: number;
+  /** 支払い方法として指すときの言葉（カンマ区切り。例「ペイペイ,paypay」）。口座の名前は書かなくても指せる */
+  aliases: string;
+  /** メモや店名にこの言葉があれば、この口座で払ったことにする（カンマ区切り） */
+  storeWords: string;
 }
 
 export interface Balance {
@@ -51,6 +55,8 @@ export interface Balance {
 
 const isKind = (v: unknown): v is AccountKind => typeof v === 'string' && v in ACCOUNT_KINDS;
 
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim() : '').slice(0, max);
+
 const intIn = (v: unknown, min: number, max: number) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) && n >= min && n <= max ? n : 0;
@@ -63,12 +69,14 @@ export function sanitizeAccount(input: Record<string, unknown>): Account {
   const card = kind === 'card';
   return {
     id,
-    name: (typeof input.name === 'string' ? input.name.trim() : '').slice(0, 30) || '口座',
+    name: text(input.name, 30) || '口座',
     kind,
     active: input.active !== false,
-    memo: (typeof input.memo === 'string' ? input.memo.trim() : '').slice(0, 100),
+    memo: text(input.memo, 100),
     closingDay: card ? intIn(input.closingDay, 1, 31) : 0,
     paymentDay: card ? intIn(input.paymentDay, 1, 31) : 0,
+    aliases: text(input.aliases, 100),
+    storeWords: text(input.storeWords, 100),
   };
 }
 
@@ -84,7 +92,9 @@ export function sameAccount(a: Account, b: Account): boolean {
     a.active === b.active &&
     a.memo === b.memo &&
     a.closingDay === b.closingDay &&
-    a.paymentDay === b.paymentDay
+    a.paymentDay === b.paymentDay &&
+    a.aliases === b.aliases &&
+    a.storeWords === b.storeWords
   );
 }
 

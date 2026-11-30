@@ -4,7 +4,7 @@ import { sanitizeFixedCost, type FixedCost } from './fixed';
 import { sanitizeGoal, type Goal } from './goals';
 import { sanitizeAccount, type Account, type Balance } from './assets';
 import { DEFAULT_CATEGORIES } from './parse';
-import { defaultPayment, usesDefaultPayment } from './payment';
+import { choosePayment, defaultPayment, type PaymentContext } from './payment';
 import { savingNames } from './category';
 import { sanitizeJob, type Allowance, type Job } from './shift/calc';
 import { daysInMonth, shiftMonth } from './util';
@@ -182,6 +182,12 @@ export class Repo {
     return defaultPayment(r?.id ?? 0, list);
   }
 
+  /** 支払い方法を決めるのに使う口座といつもの支払い方法。まとめて記録するときは1回だけ読む */
+  async paymentContext(userId: string): Promise<PaymentContext> {
+    const accounts = await this.accounts(userId);
+    return { accounts, defaultId: await this.defaultPaymentAccountId(userId, accounts) };
+  }
+
   async setDefaultPaymentAccount(userId: string, accountId: number): Promise<void> {
     await this.db.prepare('UPDATE users SET default_payment_account_id = ? WHERE id = ?').bind(accountId, userId).run();
   }
@@ -258,7 +264,8 @@ export class Repo {
   ): Promise<number> {
     const source = e.source ?? 'text';
     const payment =
-      e.paymentAccountId ?? (usesDefaultPayment(e.type, source) ? await this.defaultPaymentAccountId(userId) : 0);
+      e.paymentAccountId ??
+      choosePayment({ ...e, source, memo: e.memo ?? '', store: e.store ?? '' }, 0, await this.paymentContext(userId));
     const r = await this.db
       .prepare(
         `INSERT INTO entries (user_id, type, category, amount, memo, store, date, source, payment_account_id)
@@ -575,7 +582,8 @@ export class Repo {
   async accounts(userId: string): Promise<Account[]> {
     const r = await this.db
       .prepare(
-        `SELECT id, name, kind, active, memo, closing_day AS closingDay, payment_day AS paymentDay
+        `SELECT id, name, kind, active, memo, closing_day AS closingDay, payment_day AS paymentDay,
+                aliases, store_words AS storeWords
          FROM accounts WHERE user_id = ? ORDER BY active DESC, id`,
       )
       .bind(userId)
@@ -589,11 +597,12 @@ export class Repo {
 
   /** id が 0 なら足し、そうでなければ上書きする。保存したものを返す */
   async saveAccount(userId: string, a: Account): Promise<Account> {
-    const fields = [a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay];
+    const fields = [a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay, a.aliases, a.storeWords];
     if (a.id > 0) {
       const update = this.db
         .prepare(
-          `UPDATE accounts SET name = ?, kind = ?, active = ?, memo = ?, closing_day = ?, payment_day = ?
+          `UPDATE accounts SET name = ?, kind = ?, active = ?, memo = ?, closing_day = ?, payment_day = ?,
+               aliases = ?, store_words = ?
            WHERE id = ? AND user_id = ?`,
         )
         .bind(...fields, a.id, userId);
@@ -602,8 +611,8 @@ export class Repo {
     }
     const r = await this.db
       .prepare(
-        `INSERT INTO accounts (name, kind, active, memo, closing_day, payment_day, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO accounts (name, kind, active, memo, closing_day, payment_day, aliases, store_words, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .bind(...fields, userId)
       .first<{ id: number }>();
@@ -623,10 +632,10 @@ export class Repo {
   async restoreAccount(userId: string, a: Account): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO accounts (id, user_id, name, kind, active, memo, closing_day, payment_day)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO accounts (id, user_id, name, kind, active, memo, closing_day, payment_day, aliases, store_words)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(a.id, userId, a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay)
+      .bind(a.id, userId, a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay, a.aliases, a.storeWords)
       .run();
   }
 

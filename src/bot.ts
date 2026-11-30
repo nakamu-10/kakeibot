@@ -20,7 +20,7 @@ import {
 import { loadReport } from './shift/report';
 import { incomingText } from './shift/text';
 import { monthOf, normalize, shiftMonth, todayJST, yen } from './util';
-import { paymentFor } from './payment';
+import { choosePayment, paymentNote, splitPaymentWord, type PaymentContext } from './payment';
 
 interface LineEvent {
   type: string;
@@ -195,16 +195,18 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
   }
 
   // 記録
-  const cats = await repo.categories(userId);
-  if (t.includes('\n')) return recordLines(ctx, t, cats, today);
+  const [cats, pay] = await Promise.all([repo.categories(userId), repo.paymentContext(userId)]);
+  if (t.includes('\n')) return recordLines(ctx, t, cats, today, pay);
   const { date, rest } = extractDate(t, today);
-  const parsed = parseEntry(rest, cats);
+  const { rest: body, accountId } = splitPaymentWord(rest, pay.accounts);
+  const parsed = parseEntry(body, cats);
   if (!parsed) {
     return reply(env, replyToken, [
       text('うまく読み取れませんでした。「ランチ 800」のように送ってください。\n「ヘルプ」で使い方を表示します。'),
     ]);
   }
-  const id = await repo.addEntry(userId, { ...parsed, date, source: 'text' });
+  const paymentAccountId = choosePayment({ ...parsed, source: 'text', store: '' }, accountId, pay);
+  const id = await repo.addEntry(userId, { ...parsed, date, source: 'text', paymentAccountId });
   const entry = await repo.mustGetEntry(userId, id);
   return replyRecorded(ctx, entry);
 }
@@ -311,20 +313,24 @@ async function handlePostback(ctx: Ctx, data: string): Promise<void> {
 }
 
 /** 改行で区切った複数の記録をまとめて記録する */
-async function recordLines(ctx: Ctx, input: string, cats: Category[], today: string): Promise<void> {
+async function recordLines(
+  ctx: Ctx,
+  input: string,
+  cats: Category[],
+  today: string,
+  pay: PaymentContext,
+): Promise<void> {
   const { env, repo, userId, replyToken } = ctx;
-  const { entries, failed } = parseLines(input, cats, today);
+  const { entries, failed } = parseLines(input, cats, today, pay.accounts);
   if (!entries.length) {
     return reply(env, replyToken, [
       text('うまく読み取れませんでした。1行に1件ずつ「ランチ 800」のように送ってください。'),
     ]);
   }
   const ids: number[] = [];
-  const payment = await repo.defaultPaymentAccountId(userId);
   for (const e of entries) {
-    ids.push(
-      await repo.addEntry(userId, { ...e, source: 'text', paymentAccountId: paymentFor(e.type, 'text', payment) }),
-    );
+    const paymentAccountId = choosePayment({ ...e, source: 'text', store: '' }, e.chosenPaymentId, pay);
+    ids.push(await repo.addEntry(userId, { ...e, source: 'text', paymentAccountId }));
   }
   if (ids.length === 1 && !failed.length) return replyRecorded(ctx, await repo.mustGetEntry(userId, ids[0]));
 
@@ -339,7 +345,10 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
     repo.categoryBudgets(userId),
   ]);
 
-  const lines = [`${ids.length}件記録しました ✓`, ...recorded.map(describe)];
+  const lines = [
+    `${ids.length}件記録しました ✓`,
+    ...recorded.map((r) => describe(r) + paymentNote(r.paymentAccountId, pay)),
+  ];
   if (failed.length) lines.push('', '読み取れなかった行', ...failed.map((f) => `・${f}`));
   lines.push('', `${isThisMonth ? '今月' : `${Number(month.slice(5))}月`}の支出 ${yen(s.expense)}`);
   const alerts: (string | null)[] = [];
@@ -392,17 +401,18 @@ async function replyRecorded(
   const month = monthOf(e.date);
   const today = todayJST();
   const isThisMonth = month === monthOf(today);
-  const [s, budget, cats, catBudgets] = await Promise.all([
+  const [s, budget, cats, catBudgets, pay] = await Promise.all([
     repo.monthSummary(userId, month),
     repo.budget(userId),
     repo.categories(userId),
     repo.categoryBudgets(userId),
+    repo.paymentContext(userId),
   ]);
   const label = isThisMonth ? '今月' : `${Number(month.slice(5))}月`;
   // 「日用品 500」のように子を持つ親に記録したら、子を選べるようにする（選ばなければ親のまま）
   const children = askChild ? childrenOf(cats, e.category).slice(0, MAX_CHILD_BUTTONS) : [];
 
-  const lines = [title, describe(e)];
+  const lines = [title, describe(e) + paymentNote(e.paymentAccountId, pay)];
   const alerts: (string | null)[] = [];
   if (children.length) {
     lines.push(`${e.category}のどれですか？下のボタンで選べます（選ばなければ${e.category}のまま）。`);

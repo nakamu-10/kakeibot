@@ -1,4 +1,6 @@
 import type { EntryType } from './types';
+import type { Account } from './assets';
+import { splitPaymentWord } from './payment';
 import { normalize } from './util';
 
 export interface CategoryLite {
@@ -165,7 +167,8 @@ export function parseAmountOnly(t: string): number | null {
 /** 1通でまとめて記録できる行数 */
 const MAX_LINES = 30;
 
-export type LineEntry = ParsedEntry & { date: string };
+/** chosenPaymentId は、行の頭か終わりの語で指した支払い方法の口座（なければ 0） */
+export type LineEntry = ParsedEntry & { date: string; chosenPaymentId: number };
 
 /**
  * 改行で区切った複数の記録を1行ずつ読む。
@@ -175,6 +178,7 @@ export function parseLines(
   input: string,
   categories: CategoryLite[],
   today: string,
+  accounts: Account[] = [],
 ): { entries: LineEntry[]; failed: string[] } {
   const entries: LineEntry[] = [];
   const failed: string[] = [];
@@ -191,8 +195,9 @@ export function parseLines(
       base = date;
       continue;
     }
-    const parsed = parseEntry(rest, categories);
-    if (parsed) entries.push({ ...parsed, date: rest === line ? base : date });
+    const { rest: body, accountId } = splitPaymentWord(rest, accounts);
+    const parsed = parseEntry(body, categories);
+    if (parsed) entries.push({ ...parsed, date: rest === line ? base : date, chosenPaymentId: accountId });
     else failed.push(line);
   }
   return { entries, failed };
