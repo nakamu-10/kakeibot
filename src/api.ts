@@ -5,7 +5,7 @@ import { json, monthOf, shiftMonth, todayJST } from './util';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from './fixed';
 import { loadGoals, sanitizeGoal } from './goals';
 import { ACCOUNT_KINDS, assetSummary, balanceForm, isInvestment, isLiability, mergeAccount } from './assets';
-import { paymentAccounts } from './payment';
+import { canSetDefaultPayment, paymentAccounts } from './payment';
 import { undoBatch } from './changes';
 import { groupByParent, orderCategories, parentError, parentName } from './category';
 import { handleShiftApi } from './shift/api';
@@ -178,7 +178,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // いつもの支払い方法（ADR 0019）。0 は決めていない
   if (method === 'PUT' && path === '/default-payment') {
     const id = Number(body.accountId);
-    if (id !== 0 && !paymentAccounts(await repo.accounts(userId)).some((a) => a.id === id))
+    if (!canSetDefaultPayment(id, await repo.accounts(userId)))
       return json({ error: 'その口座は支払い方法にできません' }, 400);
     await repo.setDefaultPaymentAccount(userId, id);
     return json({ ok: true });

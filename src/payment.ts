@@ -14,6 +14,11 @@ export function defaultPayment(defaultId: number, accounts: Account[]): number {
   return paymentAccounts(accounts).some((a) => a.id === defaultId) ? defaultId : 0;
 }
 
+/** いつもの支払い方法にできるか。0 は「決めていない」に戻す */
+export function canSetDefaultPayment(id: number, accounts: Account[]): boolean {
+  return id === 0 || paymentAccounts(accounts).some((a) => a.id === id);
+}
+
 /** いつもの支払い方法を付ける記録か。人が払った支出だけで、給料日や固定費の自動記録には付けない */
 export function usesDefaultPayment(type: EntryType, source: string): boolean {
   return type === 'expense' && ['text', 'receipt', 'app', 'ai'].includes(source);
