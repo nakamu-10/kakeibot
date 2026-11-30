@@ -131,6 +131,12 @@ function summary(month) {
     categories: orderCategories(categories),
     remind,
     balanceRemind: true,
+    payment: {
+      defaultId: 5,
+      choices: accounts
+        .filter((a) => ['savings', 'emoney', 'card'].includes(a.kind))
+        .map(({ id, name }) => ({ id, name })),
+    },
     fixedCosts: {
       items: fixedCosts,
       monthlyTotal: fixedCosts
@@ -303,7 +309,7 @@ createServer(async (req, res) => {
     if (amount) categoryBudgets.push({ categoryName: category, amount });
     return json(res, { ok: true, category, amount });
   }
-  if (p === '/api/balance-remind') return json(res, { ok: true });
+  if (p === '/api/balance-remind' || p === '/api/default-payment') return json(res, { ok: true });
   if (p === '/api/remind') return ((remind = b.on === true), json(res, { ok: true, remind }));
   if (p === '/api/entries' && req.method === 'POST') {
     entries.push({
