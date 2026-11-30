@@ -624,7 +624,7 @@ export function createServer(env: McpEnv, userId: string): McpServer {
           .max(100)
           .optional()
           .describe(
-            'メモや店名にこの言葉があれば、この口座で払ったことにする（「、」「,」か空白で区切る）。支払い方法にできない種類（NISA など）に変えると、呼び名と店の言葉は消える',
+            'メモや店名にこの言葉があれば、この口座で払ったことにする（「、」「,」で区切る。空白は言葉の一部）。支払い方法にできない種類（NISA など）に変えると、呼び名と店の言葉は消える',
           ),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

@@ -118,6 +118,14 @@ describe('choosePayment', () => {
     expect(choosePayment({ ...lunch, memo: 'メルカリ 服' }, 2, pay)).toBe(2);
     expect(choosePayment(lunch, 0, pay)).toBe(1);
   });
+  it('店の言葉は「,」「，」「、」だけで区切り、空白はその言葉の一部', () => {
+    const prime = sanitizeAccount({ id: 9, name: 'カードB', kind: 'card', storeWords: 'Amazon Prime、ユニクロ' });
+    const pay2 = { accounts: [prime], defaultId: 0 };
+    expect(choosePayment({ ...lunch, memo: 'Amazon Prime 年会費' }, 0, pay2)).toBe(9);
+    expect(choosePayment({ ...lunch, memo: 'ユニクロ シャツ' }, 0, pay2)).toBe(9);
+    expect(choosePayment({ ...lunch, memo: 'Prime Video' }, 0, pay2)).toBe(0);
+    expect(choosePayment({ ...lunch, memo: 'Amazon 本' }, 0, pay2)).toBe(0);
+  });
   it('収入と自動の記録には付けない。使えない口座を指していたら、いつもの支払い方法', () => {
     expect(choosePayment({ ...lunch, type: 'income' }, 2, pay)).toBe(0);
     expect(choosePayment({ ...lunch, source: 'fixed', memo: 'メルカリ' }, 0, pay)).toBe(0);

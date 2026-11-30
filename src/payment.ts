@@ -25,15 +25,16 @@ export function usesDefaultPayment(type: EntryType, source: string): boolean {
   return type === 'expense' && ['text', 'receipt', 'app', 'ai'].includes(source);
 }
 
-const words = (list: string) =>
+// 日本語では「、」や全角の「，」で区切ることが多い
+const words = (list: string, separator: RegExp) =>
   list
-    // 日本語では「、」や全角の「，」で区切ることが多い。呼び名は1語ずつ比べるので、空白でも区切る
-    .split(/[,，、\s]+/)
+    .split(separator)
     .map((w) => normalize(w).toLowerCase())
     .filter(Boolean);
 
 /** 支払い方法として口座を指す言葉。口座の名前と呼び名 */
-const namesOf = (a: Account) => [normalize(a.name).toLowerCase(), ...words(a.aliases)];
+// 呼び名は1語ずつ比べるので、空白でも区切る
+const namesOf = (a: Account) => [normalize(a.name).toLowerCase(), ...words(a.aliases, /[,，、\s]+/)];
 
 /**
  * 1行の終わりか頭の語が口座の名前か呼び名なら、その語（word）を外して口座の id を返す（「ランチ 800 ペイペイ」）。
@@ -75,7 +76,7 @@ export function choosePayment(
   const choices = paymentAccounts(accounts);
   if (choices.some((a) => a.id === chosenId)) return chosenId;
   const where = normalize(`${e.store} ${e.memo}`).toLowerCase();
-  const byStore = choices.find((a) => words(a.storeWords).some((w) => where.includes(w)));
+  const byStore = choices.find((a) => words(a.storeWords, /[,，、]/).some((w) => where.includes(w)));
   return byStore?.id ?? defaultPayment(defaultId, accounts);
 }
 
