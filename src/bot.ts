@@ -1,6 +1,6 @@
 import type { Category, Env, Entry } from './types';
 import { Repo } from './db';
-import { extractDate, parseAmountOnly, parseEntry, parseLines } from './parse';
+import { extractDate, parseAmountOnly, parseLines, parseWithPayment } from './parse';
 import { budgetAlert, budgetLine, spendingDelta } from './budget';
 import { categoryTreeText, childrenOf, groupByParent, parentName } from './category';
 import { ReceiptUnavailableError, readReceipt } from './receipt';
@@ -20,7 +20,7 @@ import {
 import { loadReport } from './shift/report';
 import { incomingText } from './shift/text';
 import { monthOf, normalize, shiftMonth, todayJST, yen } from './util';
-import { choosePayment, paymentNote, splitPaymentWord, type PaymentContext } from './payment';
+import { choosePayment, paymentNote, type PaymentContext } from './payment';
 
 interface LineEvent {
   type: string;
@@ -198,14 +198,13 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
   const [cats, pay] = await Promise.all([repo.categories(userId), repo.paymentContext(userId)]);
   if (t.includes('\n')) return recordLines(ctx, t, cats, today, pay);
   const { date, rest } = extractDate(t, today);
-  const { rest: body, accountId } = splitPaymentWord(rest, pay.accounts);
-  const parsed = parseEntry(body, cats);
+  const parsed = parseWithPayment(rest, cats, pay.accounts);
   if (!parsed) {
     return reply(env, replyToken, [
       text('うまく読み取れませんでした。「ランチ 800」のように送ってください。\n「ヘルプ」で使い方を表示します。'),
     ]);
   }
-  const paymentAccountId = choosePayment({ ...parsed, source: 'text', store: '' }, accountId, pay);
+  const paymentAccountId = choosePayment({ ...parsed, source: 'text', store: '' }, parsed.chosenPaymentId, pay);
   const id = await repo.addEntry(userId, { ...parsed, date, source: 'text', paymentAccountId });
   const entry = await repo.mustGetEntry(userId, id);
   return replyRecorded(ctx, entry);

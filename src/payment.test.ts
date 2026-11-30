@@ -54,20 +54,33 @@ describe('usesDefaultPayment', () => {
 
 describe('splitPaymentWord', () => {
   it('行の終わりか頭の語が口座の名前か呼び名なら、外して口座を返す', () => {
-    expect(splitPaymentWord('ランチ 800 ペイペイ', accounts)).toEqual({ rest: 'ランチ 800', accountId: 2 });
-    expect(splitPaymentWord('ＰａｙＰａｙ ランチ 800', accounts)).toEqual({ rest: 'ランチ 800', accountId: 2 });
-    expect(splitPaymentWord('ランチ 800 PP', accounts)).toEqual({ rest: 'ランチ 800', accountId: 2 });
-    expect(splitPaymentWord('ランチ 800 カードA', accounts)).toEqual({ rest: 'ランチ 800', accountId: 3 });
+    expect(splitPaymentWord('ランチ 800 ペイペイ', accounts)).toEqual({
+      rest: 'ランチ 800',
+      word: 'ペイペイ',
+      accountId: 2,
+    });
+    expect(splitPaymentWord('ＰａｙＰａｙ ランチ 800', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 2 });
+    expect(splitPaymentWord('ランチ 800 PP', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 2 });
+    expect(splitPaymentWord('ランチ 800 カードA', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 3 });
   });
   it('外すと金額だけになるときは、その語をメモに残す', () => {
-    expect(splitPaymentWord('カードA 3000', accounts)).toEqual({ rest: 'カードA 3000', accountId: 3 });
-    expect(splitPaymentWord('ペイペイ 500円', accounts)).toEqual({ rest: 'ペイペイ 500円', accountId: 2 });
+    expect(splitPaymentWord('カードA 3000', accounts)).toEqual({ rest: 'カードA 3000', word: '', accountId: 3 });
+    expect(splitPaymentWord('ペイペイ 500円', accounts)).toMatchObject({ rest: 'ペイペイ 500円', accountId: 2 });
+    expect(splitPaymentWord('ペイペイ 800 円', accounts)).toMatchObject({ rest: 'ペイペイ 800 円', accountId: 2 });
   });
   it('文の途中、1語だけの行、支払いに使えない口座は見ない', () => {
-    expect(splitPaymentWord('ランチ ペイペイ 800', accounts)).toEqual({ rest: 'ランチ ペイペイ 800', accountId: 0 });
-    expect(splitPaymentWord('ペイペイ', accounts)).toEqual({ rest: 'ペイペイ', accountId: 0 });
-    expect(splitPaymentWord('本 1200 NISA', accounts)).toEqual({ rest: '本 1200 NISA', accountId: 0 });
-    expect(splitPaymentWord('本 1200 昔のカード', accounts)).toEqual({ rest: '本 1200 昔のカード', accountId: 0 });
+    expect(splitPaymentWord('ランチ ペイペイ 800', accounts)).toEqual({
+      rest: 'ランチ ペイペイ 800',
+      word: '',
+      accountId: 0,
+    });
+    expect(splitPaymentWord('ペイペイ', accounts)).toEqual({ rest: 'ペイペイ', word: '', accountId: 0 });
+    expect(splitPaymentWord('本 1200 NISA', accounts)).toEqual({ rest: '本 1200 NISA', word: '', accountId: 0 });
+    expect(splitPaymentWord('本 1200 昔のカード', accounts)).toEqual({
+      rest: '本 1200 昔のカード',
+      word: '',
+      accountId: 0,
+    });
   });
 });
 

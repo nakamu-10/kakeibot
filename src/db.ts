@@ -4,7 +4,7 @@ import { sanitizeFixedCost, type FixedCost } from './fixed';
 import { sanitizeGoal, type Goal } from './goals';
 import { sanitizeAccount, type Account, type Balance } from './assets';
 import { DEFAULT_CATEGORIES } from './parse';
-import { choosePayment, defaultPayment, type PaymentContext } from './payment';
+import { choosePayment, defaultPayment, usesDefaultPayment, type PaymentContext } from './payment';
 import { savingNames } from './category';
 import { sanitizeJob, type Allowance, type Job } from './shift/calc';
 import { daysInMonth, shiftMonth } from './util';
@@ -263,9 +263,15 @@ export class Repo {
     },
   ): Promise<number> {
     const source = e.source ?? 'text';
-    const payment =
-      e.paymentAccountId ??
-      choosePayment({ ...e, source, memo: e.memo ?? '', store: e.store ?? '' }, 0, await this.paymentContext(userId));
+    const decide = async () =>
+      usesDefaultPayment(e.type, source)
+        ? choosePayment(
+            { ...e, source, memo: e.memo ?? '', store: e.store ?? '' },
+            0,
+            await this.paymentContext(userId),
+          )
+        : 0;
+    const payment = e.paymentAccountId ?? (await decide());
     const r = await this.db
       .prepare(
         `INSERT INTO entries (user_id, type, category, amount, memo, store, date, source, payment_account_id)

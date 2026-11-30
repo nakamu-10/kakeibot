@@ -157,6 +157,24 @@ export function parseEntry(input: string, categories: CategoryLite[]): ParsedEnt
   return { type: 'expense', category: other?.name ?? 'その他', amount, memo: label };
 }
 
+/**
+ * 支払い方法の語（「ランチ 800 ペイペイ」）を外してから読む。chosenPaymentId は、その語で指した口座（なければ 0）。
+ * 収入には支払い方法を付けないので、外した語はメモに戻す（「バイト代 42000 PayPay」）
+ */
+export function parseWithPayment(
+  input: string,
+  categories: CategoryLite[],
+  accounts: Account[],
+): (ParsedEntry & { chosenPaymentId: number }) | null {
+  const { rest, word, accountId } = splitPaymentWord(input, accounts);
+  const parsed = parseEntry(rest, categories);
+  if (!parsed) return null;
+  if (parsed.type === 'income' && word) {
+    return { ...parsed, memo: [parsed.memo, word].filter(Boolean).join(' '), chosenPaymentId: 0 };
+  }
+  return { ...parsed, chosenPaymentId: accountId };
+}
+
 /** 金額だけの入力（「6500」「6,500円」）。normalize 済みの文字列を受け取る */
 export function parseAmountOnly(t: string): number | null {
   const m = /^(\d{1,9})\s*円?$/.exec(t);
@@ -195,9 +213,8 @@ export function parseLines(
       base = date;
       continue;
     }
-    const { rest: body, accountId } = splitPaymentWord(rest, accounts);
-    const parsed = parseEntry(body, categories);
-    if (parsed) entries.push({ ...parsed, date: rest === line ? base : date, chosenPaymentId: accountId });
+    const parsed = parseWithPayment(rest, categories, accounts);
+    if (parsed) entries.push({ ...parsed, date: rest === line ? base : date });
     else failed.push(line);
   }
   return { entries, failed };

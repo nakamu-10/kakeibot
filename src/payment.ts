@@ -35,22 +35,24 @@ const words = (list: string) =>
 const namesOf = (a: Account) => [normalize(a.name).toLowerCase(), ...words(a.aliases)];
 
 /**
- * 1行の終わりか頭の語が口座の名前か呼び名なら、その語を外して口座の id を返す（「ランチ 800 ペイペイ」）。
+ * 1行の終わりか頭の語が口座の名前か呼び名なら、その語（word）を外して口座の id を返す（「ランチ 800 ペイペイ」）。
  * 文の途中は見ない。メモの中の言葉を取り違えないため（ADR 0019）。
  * 外すと金額だけになるとき（「楽天 3000」）は、その語をメモに残す
  */
-export function splitPaymentWord(line: string, accounts: Account[]): { rest: string; accountId: number } {
+export function splitPaymentWord(line: string, accounts: Account[]): { rest: string; word: string; accountId: number } {
+  const none = { rest: line, word: '', accountId: 0 };
   const tokens = line.trim().split(/\s+/);
-  if (tokens.length < 2) return { rest: line, accountId: 0 };
+  if (tokens.length < 2) return none;
   const choices = paymentAccounts(accounts);
   for (const i of [tokens.length - 1, 0]) {
     const word = normalize(tokens[i]).toLowerCase();
     const hit = choices.find((a) => namesOf(a).includes(word));
     if (!hit) continue;
     const rest = tokens.filter((_, j) => j !== i).join(' ');
-    return { rest: /^\d+円?$/.test(rest) ? line : rest, accountId: hit.id };
+    if (/^\d+\s*円?$/.test(rest)) return { rest: line, word: '', accountId: hit.id };
+    return { rest, word: tokens[i], accountId: hit.id };
   }
-  return { rest: line, accountId: 0 };
+  return none;
 }
 
 export interface PaymentContext {

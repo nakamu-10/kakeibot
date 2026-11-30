@@ -152,6 +152,11 @@ describe('parseLines', () => {
       ['2026-11-28', '本', 1200, 0],
     ]);
   });
+  it('収入には支払い方法を付けず、外した語をメモに戻す', () => {
+    const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney' });
+    const r = parseLines(lines('バイト代 42000 PayPay'), DEFAULT_CATEGORIES, today, [paypay]);
+    expect(r.entries).toMatchObject([{ type: 'income', amount: 42000, memo: 'バイト代 PayPay', chosenPaymentId: 0 }]);
+  });
 });
 
 describe('日付だけの行（先月の分をまとめて記録）', () => {

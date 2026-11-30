@@ -21,7 +21,7 @@ import {
   type AccountKind,
   type Balance,
 } from '../src/assets';
-import { choosePayment } from '../src/payment';
+import { choosePayment, paymentAccounts } from '../src/payment';
 import { loadGoals, sanitizeGoal } from '../src/goals';
 import { financialOverview } from '../src/overview';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from '../src/fixed';
@@ -278,7 +278,9 @@ export function createServer(env: McpEnv, userId: string): McpServer {
                 .number()
                 .int()
                 .optional()
-                .describe('払った口座の id（get_assets）。省くと、口座の店の言葉か、いつもの支払い方法になる'),
+                .describe(
+                  '払った口座の id（get_assets。使っている預金・電子マネー・カード）。省くと、口座の店の言葉か、いつもの支払い方法になる。収入には付かない',
+                ),
             }),
           )
           .min(1)
@@ -296,6 +298,13 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       }
       const today = todayJST();
       const pay = await repo.paymentContext(userId);
+      const usable = new Set(paymentAccounts(pay.accounts).map((a) => a.id));
+      const wrongPayment = entries.find((e) => e.paymentAccountId !== undefined && !usable.has(e.paymentAccountId));
+      if (wrongPayment) {
+        return error(
+          `id ${wrongPayment.paymentAccountId} の口座は支払い方法にできません（使っている預金・電子マネー・カードだけ）。get_assets の id を使ってください。何も記録していません。`,
+        );
+      }
       const added = [];
       for (const e of entries) {
         const type = cats.find((c) => c.name === e.category)?.type ?? 'expense';
