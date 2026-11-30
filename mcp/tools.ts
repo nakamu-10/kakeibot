@@ -617,13 +617,15 @@ export function createServer(env: McpEnv, userId: string): McpServer {
           .max(100)
           .optional()
           .describe(
-            '支払い方法として指す言葉（カンマ区切り。例「ペイペイ,paypay」）。トークの1行の頭か終わりに書くと、この口座で払ったことになる',
+            '支払い方法として指す言葉（「、」「,」か空白で区切る。例「ペイペイ、paypay」）。トークの1行の頭か終わりに書くと、この口座で払ったことになる',
           ),
         storeWords: z
           .string()
           .max(100)
           .optional()
-          .describe('メモや店名にこの言葉があれば、この口座で払ったことにする（カンマ区切り）'),
+          .describe(
+            'メモや店名にこの言葉があれば、この口座で払ったことにする（「、」「,」か空白で区切る）。支払い方法にできない種類（NISA など）に変えると、呼び名と店の言葉は消える',
+          ),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

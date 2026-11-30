@@ -69,6 +69,12 @@ describe('splitPaymentWord', () => {
     expect(splitPaymentWord('ランチ 800 PP', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 2 });
     expect(splitPaymentWord('ランチ 800 カードA', accounts)).toMatchObject({ rest: 'ランチ 800', accountId: 3 });
   });
+  it('呼び名は「,」「，」「、」と空白のどれで区切ってもよい', () => {
+    for (const aliases of ['ペイペイ,pp', 'ペイペイ，pp', 'ペイペイ、pp', 'ペイペイ pp']) {
+      const a = sanitizeAccount({ id: 9, name: '電子マネー', kind: 'emoney', aliases });
+      expect(splitPaymentWord('ランチ 800 pp', [a]).accountId).toBe(9);
+    }
+  });
   it('外すと金額だけになるときは、その語をメモに残す', () => {
     expect(splitPaymentWord('カードA 3000', accounts)).toEqual({
       rest: 'カードA 3000',

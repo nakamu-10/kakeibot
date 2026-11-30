@@ -27,8 +27,8 @@ export function usesDefaultPayment(type: EntryType, source: string): boolean {
 
 const words = (list: string) =>
   list
-    // 日本語では「、」や全角の「，」で区切ることが多い
-    .split(/[,，、]/)
+    // 日本語では「、」や全角の「，」で区切ることが多い。呼び名は1語ずつ比べるので、空白でも区切る
+    .split(/[,，、\s]+/)
     .map((w) => normalize(w).toLowerCase())
     .filter(Boolean);
 
