@@ -75,6 +75,21 @@ export function sanitizeAccount(input: Record<string, unknown>): Account {
   };
 }
 
+/** 直すときに、入力にない項目（画面が送らないカードの締め日など）は今の値のままにする */
+export function mergeAccount(before: Account | undefined, input: Record<string, unknown>): Account {
+  return sanitizeAccount({ ...before, ...input });
+}
+
+/** その口座を引き落とし口座にしているカード。あるうちは、その口座を消したり借金・カードに変えたりしない */
+export function cardsDebitingFrom(id: number, accounts: Account[]): Account[] {
+  return accounts.filter((a) => a.kind === 'card' && a.debitAccountId === id && a.id !== id);
+}
+
+/** 取り消しで前の値に戻すとき、その後に消えた口座を引き落とし口座に戻さない */
+export function withoutMissingDebit(a: Account, accounts: Account[]): Account {
+  return validDebitAccount(a, accounts) ? a : { ...a, debitAccountId: 0 };
+}
+
 /** カードの引き落とし口座が、ほかの口座のうち借金でもカードでもないものか（決めていなければ問題なし） */
 export function validDebitAccount(a: Account, accounts: Account[]): boolean {
   if (!a.debitAccountId) return true;

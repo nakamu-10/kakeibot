@@ -3,10 +3,13 @@ import {
   assetSummary,
   balanceForm,
   isInvestment,
+  cardsDebitingFrom,
   isLiability,
+  mergeAccount,
   sameAccount,
   sanitizeAccount,
   validDebitAccount,
+  withoutMissingDebit,
   type Balance,
 } from './assets';
 
@@ -65,6 +68,37 @@ describe('sanitizeAccount', () => {
     expect(validDebitAccount(card(1), [bank, other])).toBe(true);
     expect(validDebitAccount(card(2), [bank, other])).toBe(false);
     expect(validDebitAccount(card(9), [bank, other])).toBe(false);
+  });
+  it('直すとき、入力にない項目は今の値のまま。種類をカードから変えたら日は消える', () => {
+    const card = sanitizeAccount({
+      id: 3,
+      name: 'カード',
+      kind: 'card',
+      active: false,
+      closingDay: 27,
+      paymentDay: 4,
+      debitAccountId: 1,
+    });
+    // 画面は締め日などを送らない。AI は active を省くことがある
+    expect(mergeAccount(card, { id: 3, name: '新しい名前', kind: 'card', memo: '' })).toEqual({
+      ...card,
+      name: '新しい名前',
+    });
+    expect(mergeAccount(card, { id: 3, closingDay: 0 })).toMatchObject({ closingDay: 0, paymentDay: 4 });
+    expect(mergeAccount(card, { id: 3, kind: 'savings' })).toMatchObject({
+      closingDay: 0,
+      paymentDay: 0,
+      debitAccountId: 0,
+    });
+    expect(mergeAccount(undefined, { name: '銀行' })).toMatchObject({ id: 0, active: true, kind: 'savings' });
+  });
+  it('引き落とし口座になっている口座を見つける。取り消しで消えた口座には戻さない', () => {
+    const bank = sanitizeAccount({ id: 1, name: '銀行' });
+    const card = sanitizeAccount({ id: 3, kind: 'card', debitAccountId: 1 });
+    expect(cardsDebitingFrom(1, [bank, card]).map((a) => a.id)).toEqual([3]);
+    expect(cardsDebitingFrom(2, [bank, card])).toEqual([]);
+    expect(withoutMissingDebit(card, [bank, card])).toBe(card);
+    expect(withoutMissingDebit(card, [card]).debitAccountId).toBe(0);
   });
   it('id 以外が同じなら同じ', () => {
     const a = sanitizeAccount({ id: 1, name: '銀行' });
