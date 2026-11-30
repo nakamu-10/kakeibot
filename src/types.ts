@@ -32,4 +32,6 @@ export interface Entry {
   store: string;
   date: string;
   source: string;
+  /** 払った口座（accounts.id）。0 は決めていない。収入と、ADR 0019 より前の記録は 0 */
+  paymentAccountId: number;
 }

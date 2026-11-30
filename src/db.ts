@@ -4,9 +4,12 @@ import { sanitizeFixedCost, type FixedCost } from './fixed';
 import { sanitizeGoal, type Goal } from './goals';
 import { sanitizeAccount, type Account, type Balance } from './assets';
 import { DEFAULT_CATEGORIES } from './parse';
+import { defaultPayment, usesDefaultPayment } from './payment';
 import { savingNames } from './category';
 import { sanitizeJob, type Allowance, type Job } from './shift/calc';
 import { daysInMonth, shiftMonth } from './util';
+
+const ENTRY_COLUMNS = 'id, type, category, amount, memo, store, date, source, payment_account_id AS paymentAccountId';
 
 export class Repo {
   constructor(private db: D1Database) {}
@@ -167,6 +170,23 @@ export class Repo {
       .run();
   }
 
+  // ---------- いつもの支払い方法（ADR 0019） ----------
+  /** 決めていないか、その口座を解約・削除していたら 0 */
+  async defaultPaymentAccountId(userId: string): Promise<number> {
+    const [r, accounts] = await Promise.all([
+      this.db
+        .prepare('SELECT default_payment_account_id AS id FROM users WHERE id = ?')
+        .bind(userId)
+        .first<{ id: number }>(),
+      this.accounts(userId),
+    ]);
+    return defaultPayment(r?.id ?? 0, accounts);
+  }
+
+  async setDefaultPaymentAccount(userId: string, accountId: number): Promise<void> {
+    await this.db.prepare('UPDATE users SET default_payment_account_id = ? WHERE id = ?').bind(accountId, userId).run();
+  }
+
   // ---------- 月末の残高の知らせ ----------
   async balanceRemind(userId: string): Promise<boolean> {
     const r = await this.db
@@ -234,13 +254,18 @@ export class Repo {
       store?: string;
       date: string;
       source?: string;
+      paymentAccountId?: number;
     },
   ): Promise<number> {
+    const source = e.source ?? 'text';
+    const payment =
+      e.paymentAccountId ?? (usesDefaultPayment(e.type, source) ? await this.defaultPaymentAccountId(userId) : 0);
     const r = await this.db
       .prepare(
-        'INSERT INTO entries (user_id, type, category, amount, memo, store, date, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+        `INSERT INTO entries (user_id, type, category, amount, memo, store, date, source, payment_account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
-      .bind(userId, e.type, e.category, e.amount, e.memo ?? '', e.store ?? '', e.date, e.source ?? 'text')
+      .bind(userId, e.type, e.category, e.amount, e.memo ?? '', e.store ?? '', e.date, source, payment)
       .first<{ id: number }>();
     if (!r) throw new Error('insert failed');
     return r.id;
@@ -248,7 +273,7 @@ export class Repo {
 
   async getEntry(userId: string, id: number): Promise<Entry | null> {
     return this.db
-      .prepare('SELECT id, type, category, amount, memo, store, date, source FROM entries WHERE id = ? AND user_id = ?')
+      .prepare(`SELECT ${ENTRY_COLUMNS} FROM entries WHERE id = ? AND user_id = ?`)
       .bind(id, userId)
       .first<Entry>();
   }
@@ -262,9 +287,7 @@ export class Repo {
 
   async lastEntry(userId: string): Promise<Entry | null> {
     return this.db
-      .prepare(
-        'SELECT id, type, category, amount, memo, store, date, source FROM entries WHERE user_id = ? ORDER BY id DESC LIMIT 1',
-      )
+      .prepare(`SELECT ${ENTRY_COLUMNS} FROM entries WHERE user_id = ? ORDER BY id DESC LIMIT 1`)
       .bind(userId)
       .first<Entry>();
   }
@@ -286,12 +309,17 @@ export class Repo {
   }
 
   /** 消した記録を、同じ id で戻す（取り消し用） */
-  async restoreEntry(userId: string, e: Entry): Promise<void> {
+  async restoreEntry(
+    userId: string,
+    e: Omit<Entry, 'paymentAccountId'> & { paymentAccountId?: number },
+  ): Promise<void> {
     await this.db
       .prepare(
-        'INSERT INTO entries (id, user_id, type, category, amount, memo, store, date, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        `INSERT INTO entries (id, user_id, type, category, amount, memo, store, date, source, payment_account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(e.id, userId, e.type, e.category, e.amount, e.memo, e.store, e.date, e.source)
+      // 0019 より前に残した変更の記録には paymentAccountId がない
+      .bind(e.id, userId, e.type, e.category, e.amount, e.memo, e.store, e.date, e.source, e.paymentAccountId ?? 0)
       .run();
   }
 
@@ -303,7 +331,7 @@ export class Repo {
   async entriesOfMonth(userId: string, month: string): Promise<Entry[]> {
     const r = await this.db
       .prepare(
-        `SELECT id, type, category, amount, memo, store, date, source FROM entries
+        `SELECT ${ENTRY_COLUMNS} FROM entries
          WHERE user_id = ? AND date BETWEEN ? AND ? ORDER BY date DESC, id DESC`,
       )
       .bind(userId, `${month}-01`, `${month}-31`)
@@ -340,7 +368,7 @@ export class Repo {
     const [list, agg] = await this.db.batch([
       this.db
         .prepare(
-          `SELECT id, type, category, amount, memo, store, date, source FROM entries WHERE ${cond}
+          `SELECT ${ENTRY_COLUMNS} FROM entries WHERE ${cond}
            ORDER BY date DESC, id DESC LIMIT ?`,
         )
         .bind(...params, f.limit),
@@ -749,9 +777,7 @@ export class Repo {
 
   async allEntries(userId: string): Promise<Entry[]> {
     const r = await this.db
-      .prepare(
-        'SELECT id, type, category, amount, memo, store, date, source FROM entries WHERE user_id = ? ORDER BY date, id',
-      )
+      .prepare(`SELECT ${ENTRY_COLUMNS} FROM entries WHERE user_id = ? ORDER BY date, id`)
       .bind(userId)
       .all<Entry>();
     return r.results;

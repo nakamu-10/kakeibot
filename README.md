@@ -36,7 +36,7 @@ LIFF 画面の数字は手元で見るためのプレビュー（`node scripts/p
 | レシート読取     | 写真を送るとAIが店名・合計・日付・カテゴリを判定して記録                                                                                                                |
 | 記録の返信       | カテゴリの予算の残りを添える。予算の8割・9割・10割を超えたら、別の吹き出しで知らせる                                                                                    |
 | ボタン           | どの返信にも、クイックリプライの左端に「グラフ」「レシート撮影」を付ける。記録のあとは「取り消す」「カテゴリ変更」も出す                                                |
-| コマンド         | 今月 / 先月 / 予算 50000 / 予算 食費 30000 / 予算 / 取り消し / カテゴリ / グラフ / 収入 / 通知オン / 通知オフ / ヘルプ                                                  |
+| コマンド         | 今月 / 先月 / 予算 50000 / 予算 食費 30000 / 予算 / 取り消し / カテゴリ / グラフ / 収入 / 通知オン / 通知オフ / 支払い / 支払い 口座の名前 / ヘルプ                     |
 | カテゴリ         | 親と子の2段。キーワードで自動判定。「貯金・投資」の印を付けたカテゴリは支出に数えず、別に出す                                                                           |
 | 予算             | 月の予算と、親カテゴリごとの予算                                                                                                                                        |
 | 固定費・サブスク | 登録、記録からの候補探し。「自動で記録する」にしたものは、払う日の朝に記録する                                                                                          |
@@ -116,6 +116,8 @@ npx wrangler d1 execute kakeibo --remote --file=migrations/0013_goal_accounts.sq
 npx wrangler d1 execute kakeibo --remote --file=migrations/0014_balance_remind.sql
 npx wrangler d1 execute kakeibo --remote --file=migrations/0015_saving.sql
 npx wrangler d1 execute kakeibo --remote --file=migrations/0016_category_budgets.sql
+npx wrangler d1 execute kakeibo --remote --file=migrations/0017_card_account.sql
+npx wrangler d1 execute kakeibo --remote --file=migrations/0018_default_payment.sql
 npm run deploy
 ```
 

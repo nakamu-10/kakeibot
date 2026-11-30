@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
   fix_until    TEXT NOT NULL DEFAULT '',      -- fix_entry_id の期限（ISO 8601）
   remind       INTEGER NOT NULL DEFAULT 0,    -- 記録忘れ通知（毎晩21時）を送るか
   balance_remind INTEGER NOT NULL DEFAULT 1,  -- 月末の夜9時に、残高を入れていない口座を知らせるか
+  default_payment_account_id INTEGER NOT NULL DEFAULT 0,  -- いつもの支払い方法（accounts.id。0 は決めていない。ADR 0019）
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS entries (
   date       TEXT NOT NULL,                   -- 'YYYY-MM-DD'（日本時間）
   source     TEXT NOT NULL DEFAULT 'text',    -- 'text' | 'receipt' | 'app' | 'payday' | 'ai' | 'fixed'
   edit_count INTEGER NOT NULL DEFAULT 0,      -- 記録を直した回数（使い方から改善案を出すため）
+  payment_account_id INTEGER NOT NULL DEFAULT 0,  -- 払った口座（accounts.id）。0 は決めていない（収入と、ADR 0019 より前の記録）
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

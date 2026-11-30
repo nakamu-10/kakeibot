@@ -20,6 +20,7 @@ import {
 import { loadReport } from './shift/report';
 import { incomingText } from './shift/text';
 import { monthOf, normalize, shiftMonth, todayJST, yen } from './util';
+import { paymentCommand } from './payment';
 
 interface LineEvent {
   type: string;
@@ -44,7 +45,8 @@ const HELP = `使い方
 ・カテゴリ … カテゴリ一覧
 ・グラフ … グラフ・設定画面を開く
 ・収入 … シフト収入の今月の入金予定
-・通知オン / 通知オフ … 記録していない日の夜9時に知らせる`;
+・通知オン / 通知オフ … 記録していない日の夜9時に知らせる
+・支払い … いつもの支払い方法（カードや PayPay）を見る・変える`;
 
 export async function handleEvent(env: Env, ev: LineEvent): Promise<void> {
   const userId = ev.source.userId;
@@ -113,6 +115,14 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
           : '記録忘れ通知はオフです。始めるときは「通知オン」と送ってください。',
       ),
     ]);
+  }
+  // 「支払い 3000」は記録なので、金額で終わるものは除く
+  const pay = /^支払い(?:方法)?(?:\s+(.+))?$/.exec(t);
+  if (pay && !/\d\s*円?$/.test(t)) {
+    const [accounts, current] = await Promise.all([repo.accounts(userId), repo.defaultPaymentAccountId(userId)]);
+    const r = paymentCommand(pay.at(1) ?? '', accounts, current);
+    if (r.setId) await repo.setDefaultPaymentAccount(userId, r.setId);
+    return reply(env, replyToken, [text(r.text)]);
   }
   if (/^(グラフ|アプリ|設定|家計簿)$/.test(t)) {
     // PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる
