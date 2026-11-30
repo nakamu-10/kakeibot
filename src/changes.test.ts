@@ -9,7 +9,7 @@ import {
   goalChange,
   sameEntry,
 } from './changes';
-import { sanitizeAccount } from './assets';
+import { sameAccount, sanitizeAccount } from './assets';
 import { sanitizeGoal } from './goals';
 import { sanitizeFixedCost } from './fixed';
 import type { Entry } from './types';
@@ -109,6 +109,12 @@ describe('accountChange / balanceChange', () => {
     expect(
       balanceChange('銀行', { ...after, balance: 1, contribution: 0 }, { ...after, contribution: 0 }).summary,
     ).toBe('銀行の11月の残高：¥1 → ¥160,000');
+  });
+  it('カードの項目がない前の形の口座も、そろえると今の口座と同じに見える（取り消せる）', () => {
+    const now = sanitizeAccount({ id: 2, name: 'NISA', kind: 'nisa' });
+    const old = { id: 2, name: 'NISA', kind: 'nisa', active: true, memo: '' };
+    expect(sameAccount(now, sanitizeAccount({ ...old }))).toBe(true);
+    expect(sanitizeAccount({ ...old })).toMatchObject({ closingDay: 0, paymentDay: 0, debitAccountId: 0 });
   });
 });
 

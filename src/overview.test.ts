@@ -90,6 +90,17 @@ describe('financialOverview', () => {
     expect(o.assets.change).toEqual({ from: '2026-09', netWorth: 95000, contribution: 30000, marketGain: 5000 });
   });
 
+  it('すぐ使えるお金には電子マネーも入れ、カードは入れない', () => {
+    const at = (accountId: number, balance: number) => ({ accountId, month: '2026-11', balance, contribution: 0 });
+    const paypay = sanitizeAccount({ id: 3, kind: 'emoney' });
+    const card = sanitizeAccount({ id: 4, kind: 'card' });
+    const withPay = assetSummary([bank, paypay, card], [at(1, 300000), at(3, 60000), at(4, 50000)], '2026-11', 1);
+    expect(financialOverview({ ...input, assets: withPay }).emergencyFund).toEqual({
+      liquid: 360000,
+      monthsOfExpenses: 3,
+    });
+  });
+
   it('数字がずれていそうなところを知らせる', () => {
     expect(o.warnings).toEqual([
       '直近3か月のうち、記録がある月は2か月だけです。平均はその月だけで出しています。',

@@ -582,7 +582,8 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       description:
         '資産や借金の口座を登録する（id を省く）か、変える（id を渡す。すべての項目を送る）。' +
         '解約した口座は active を false にする（これまでの残高は残る。消すのは家計簿の画面から）。' +
-        'クレジットカード（card）は、締め日・支払日（31 は月末）と引き落とし口座の id も送る。分からなければ省く。undo_changes で戻せる。',
+        'クレジットカード（card）は、締め日・支払日（31 は月末）と引き落とし口座の id も送る。' +
+        '変えるときに省いた項目は、今の値のまま。undo_changes で戻せる。',
       inputSchema: z.object({
         id: z.number().int().optional(),
         name: z.string().min(1).max(30),
@@ -601,7 +602,8 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       const accounts = await repo.accounts(userId);
       const before = accounts.find((a) => a.id === args.id) ?? null;
       if (args.id && !before) return error(`id ${args.id} の口座が見つかりません。`);
-      const account = sanitizeAccount({ ...args, id: args.id ?? 0 });
+      // 省いた項目は、入力に現れない（zod の optional）。前の値のまま残る
+      const account = sanitizeAccount({ ...before, ...args, id: args.id ?? 0 });
       if (!validDebitAccount(account, accounts))
         return error(`引き落とし口座 id ${args.debitAccountId} が見つからないか、借金かカードの口座です。`);
       const saved = await repo.saveAccount(userId, account);

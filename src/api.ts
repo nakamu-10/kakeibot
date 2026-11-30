@@ -141,9 +141,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
 
   // 資産（画面からの変更は人が見ているので、変更の履歴には残さない。ADR 0012）
   if (method === 'POST' && path === '/accounts') {
-    const a = sanitizeAccount(body);
     const accounts = await repo.accounts(userId);
-    if (a.id && !accounts.some((x) => x.id === a.id)) return json({ error: 'その口座は見つかりませんでした' }, 404);
+    const before = accounts.find((x) => x.id === Number(body.id));
+    if (Number(body.id) && !before) return json({ error: 'その口座は見つかりませんでした' }, 404);
+    // 画面が送らない項目（カードの締め日など）は、今の値のままにする
+    const a = sanitizeAccount({ ...before, ...body });
     if (!validDebitAccount(a, accounts))
       return json({ error: '引き落とし口座には、預金などの口座を選んでください' }, 400);
     return json(await repo.saveAccount(userId, a));

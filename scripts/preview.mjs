@@ -223,23 +223,28 @@ let goals = [
 // src/assets.ts の assetSummary の代わり（node から拡張子なしの import を読めないため。架空のデータを見せるだけ）
 const kinds = {
   savings: '預金・現金',
+  emoney: '電子マネー',
   nisa: 'NISA',
   ideco: 'iDeCo',
   securities: '証券（課税）',
   crypto: '暗号資産',
   other: 'その他の資産',
+  card: 'クレジットカード',
   debt: '借金',
 };
+const isLiability = (kind) => kind === 'debt' || kind === 'card';
 let accounts = [
   { id: 1, name: 'ゆうちょ', kind: 'savings', active: true, memo: '', balance: 320000, month: thisMonth },
   { id: 2, name: '楽天証券 NISA', kind: 'nisa', active: true, memo: '', balance: 160000, month: thisMonth },
   { id: 3, name: '奨学金', kind: 'debt', active: true, memo: '', balance: 480000, month: '2026-10' },
+  { id: 4, name: 'PayPay', kind: 'emoney', active: true, memo: '', balance: 6000, month: thisMonth },
+  { id: 5, name: 'カード', kind: 'card', active: true, memo: '', balance: 32000, month: thisMonth },
 ];
 function previewAssets() {
-  const assets = accounts.filter((a) => a.kind !== 'debt').reduce((t, a) => t + a.balance, 0);
-  const debts = accounts.filter((a) => a.kind === 'debt').reduce((t, a) => t + a.balance, 0);
+  const assets = accounts.filter((a) => !isLiability(a.kind)).reduce((t, a) => t + a.balance, 0);
+  const debts = accounts.filter((a) => isLiability(a.kind)).reduce((t, a) => t + a.balance, 0);
   const allocation = Object.keys(kinds)
-    .filter((k) => k !== 'debt')
+    .filter((k) => !isLiability(k))
     .map((kind) => ({
       kind,
       label: kinds[kind],
@@ -253,7 +258,13 @@ function previewAssets() {
     contribution: 30000,
     marketGain: i % 2 ? 5000 : -2000,
   }));
-  return { kinds, accounts, totals: { assets, debts, netWorth: assets - debts }, allocation, history };
+  return {
+    kinds,
+    accounts: accounts.map((a) => ({ ...a, liability: isLiability(a.kind) })),
+    totals: { assets, debts, netWorth: assets - debts },
+    allocation,
+    history,
+  };
 }
 function shiftMonthPreview(month, n) {
   const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + n, 1));

@@ -60,8 +60,10 @@ export function financialOverview(input: OverviewInput) {
 
   // NISA の積立のような固定費は、使ったお金ではないので、固定費の合計と割合には入れない
   const fixedTotal = monthlyTotal(fixedCosts.filter((f) => !savings.has(f.category)));
-  // 生活費の何か月分を、すぐ使える預金・現金で持っているか
-  const liquid = assets.accounts.filter((a) => a.kind === 'savings' && a.active).reduce((t, a) => t + a.balance, 0);
+  // 生活費の何か月分を、すぐ使える預金・現金・電子マネーで持っているか
+  const liquid = assets.accounts
+    .filter((a) => (a.kind === 'savings' || a.kind === 'emoney') && a.active)
+    .reduce((t, a) => t + a.balance, 0);
   const history = assets.history;
 
   return {

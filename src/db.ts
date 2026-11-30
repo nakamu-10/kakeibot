@@ -2,7 +2,7 @@ import type { Change, ChangeOp, ChangeTarget, StoredChange } from './changes';
 import type { Category, Entry, EntryType } from './types';
 import { sanitizeFixedCost, type FixedCost } from './fixed';
 import { sanitizeGoal, type Goal } from './goals';
-import { sanitizeAccount, type Account, type Balance } from './assets';
+import { isLiability, sanitizeAccount, type Account, type Balance } from './assets';
 import { DEFAULT_CATEGORIES } from './parse';
 import { savingNames } from './category';
 import { sanitizeJob, type Allowance, type Job } from './shift/calc';
@@ -564,13 +564,13 @@ export class Repo {
   async saveAccount(userId: string, a: Account): Promise<Account> {
     const fields = [a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay, a.debitAccountId];
     if (a.id > 0) {
-      await this.db
+      const update = this.db
         .prepare(
           `UPDATE accounts SET name = ?, kind = ?, active = ?, memo = ?, closing_day = ?, payment_day = ?, debit_account_id = ?
            WHERE id = ? AND user_id = ?`,
         )
-        .bind(...fields, a.id, userId)
-        .run();
+        .bind(...fields, a.id, userId);
+      await this.db.batch(isLiability(a.kind) ? [update, this.unlinkDebit(userId, a.id)] : [update]);
       return a;
     }
     const r = await this.db
@@ -584,9 +584,17 @@ export class Repo {
     return { ...a, id: r.id };
   }
 
+  /** カードの引き落とし口座から外す（その口座を消すときや、借金・カードに変えたとき） */
+  private unlinkDebit(userId: string, id: number) {
+    return this.db
+      .prepare('UPDATE accounts SET debit_account_id = 0 WHERE user_id = ? AND debit_account_id = ?')
+      .bind(userId, id);
+  }
+
   /** 口座と、その口座の残高をすべて消す */
   async deleteAccount(userId: string, id: number): Promise<void> {
     await this.db.batch([
+      this.unlinkDebit(userId, id),
       this.db.prepare('DELETE FROM balances WHERE account_id = ? AND user_id = ?').bind(id, userId),
       this.db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').bind(id, userId),
     ]);
