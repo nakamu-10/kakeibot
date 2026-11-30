@@ -1,3 +1,4 @@
+import { PAYMENT_KINDS } from './payment';
 import { shiftMonth } from './util';
 
 /**
@@ -67,6 +68,8 @@ export function sanitizeAccount(input: Record<string, unknown>): Account {
   const id = intIn(input.id, 1, Number.MAX_SAFE_INTEGER);
   const kind = isKind(input.kind) ? input.kind : 'savings';
   const card = kind === 'card';
+  // 支払い方法にできない種類（NISA など）に変えたら、呼び名と店の言葉は消す
+  const payment = PAYMENT_KINDS.includes(kind);
   return {
     id,
     name: text(input.name, 30) || '口座',
@@ -75,12 +78,12 @@ export function sanitizeAccount(input: Record<string, unknown>): Account {
     memo: text(input.memo, 100),
     closingDay: card ? intIn(input.closingDay, 1, 31) : 0,
     paymentDay: card ? intIn(input.paymentDay, 1, 31) : 0,
-    aliases: text(input.aliases, 100),
-    storeWords: text(input.storeWords, 100),
+    aliases: payment ? text(input.aliases, 100) : '',
+    storeWords: payment ? text(input.storeWords, 100) : '',
   };
 }
 
-/** 直すときに、入力にない項目（画面が送らないカードの締め日など）は今の値のままにする */
+/** 直すときに、入力にない項目（AI が省いた active や締め日など）は今の値のままにする */
 export function mergeAccount(before: Account | undefined, input: Record<string, unknown>): Account {
   return sanitizeAccount({ ...before, ...input });
 }

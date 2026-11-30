@@ -12,8 +12,8 @@ import {
 } from './payment';
 
 const bank = sanitizeAccount({ id: 1, name: '銀行', kind: 'savings' });
-const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney', aliases: 'ペイペイ, pp' });
-const card = sanitizeAccount({ id: 3, name: 'カードA', kind: 'card', storeWords: 'メルカリ,楽天' });
+const paypay = sanitizeAccount({ id: 2, name: 'PayPay', kind: 'emoney', aliases: 'ペイペイ，pp' });
+const card = sanitizeAccount({ id: 3, name: 'カードA', kind: 'card', storeWords: 'メルカリ、楽天' });
 const nisa = sanitizeAccount({ id: 4, name: 'NISA', kind: 'nisa' });
 const closed = sanitizeAccount({ id: 5, name: '昔のカード', kind: 'card', active: false });
 const accounts = [bank, paypay, card, nisa, closed];
