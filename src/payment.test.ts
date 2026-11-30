@@ -6,6 +6,7 @@ import {
   paymentAccounts,
   paymentCommand,
   paymentCommandName,
+  paymentFor,
   usesDefaultPayment,
 } from './payment';
 
@@ -41,9 +42,10 @@ describe('paymentCommandName', () => {
     expect(paymentCommandName('支払い 家賃 60000円', accounts)).toBeNull();
     expect(paymentCommandName('ランチ 800', accounts)).toBeNull();
   });
-  it('数字で終わる口座の名前なら指示', () => {
+  it('名前に数字が続くものは指示。その口座がなくても記録にはしない', () => {
     expect(paymentCommandName('支払い 楽天カード2', [...accounts, card2])).toBe('楽天カード2');
-    expect(paymentCommandName('支払い 楽天カード2', accounts)).toBeNull();
+    expect(paymentCommandName('支払い 楽天カード2', accounts)).toBe('楽天カード2');
+    expect(paymentCommand('楽天カード2', accounts, 0).setId).toBeUndefined();
   });
 });
 
@@ -62,6 +64,12 @@ describe('usesDefaultPayment', () => {
     expect(usesDefaultPayment('income', 'text')).toBe(false);
     expect(usesDefaultPayment('expense', 'fixed')).toBe(false);
     expect(usesDefaultPayment('expense', 'payday')).toBe(false);
+  });
+  it('まとめて記録するときも、支出にだけいつもの支払い方法を付ける', () => {
+    expect(paymentFor('expense', 'text', 3)).toBe(3);
+    expect(paymentFor('income', 'text', 3)).toBe(0);
+    expect(paymentFor('expense', 'ai', 3)).toBe(3);
+    expect(paymentFor('income', 'ai', 3)).toBe(0);
   });
 });
 

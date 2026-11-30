@@ -18,14 +18,15 @@ export function findPaymentAccount(name: string, accounts: Account[]): Account |
 
 /**
  * トークの文が「支払い」「支払い ○○」の指示なら、○○（なければ空）を返す。指示でなければ null。
- * 「支払い 3000」は記録として扱う。ただし「楽天カード2」のように数字で終わる口座の名前なら指示
+ * 「支払い 3000」「支払い 家賃 60000円」のように、金額が1語で終わるものは記録として扱う。
+ * 「楽天カード2」のように名前に数字が続くものは指示（その口座がなければ、見つからないと返す）
  */
 export function paymentCommandName(text: string, accounts: Account[]): string | null {
   const m = /^支払い(?:方法)?(?:\s+(.+))?$/.exec(normalize(text));
   if (!m) return null;
   const name = m.at(1) ?? '';
   if (findPaymentAccount(name, accounts)) return name;
-  return /\d\s*円?$/.test(name) ? null : name;
+  return /(^|\s)\d+\s*円?$/.test(name) ? null : name;
 }
 
 /** いつもの支払い方法。その口座を解約したり消したりしていたら、決めていない扱い（0） */
@@ -36,6 +37,11 @@ export function defaultPayment(defaultId: number, accounts: Account[]): number {
 /** いつもの支払い方法を付ける記録か。人が払った支出だけで、給料日や固定費の自動記録には付けない */
 export function usesDefaultPayment(type: EntryType, source: string): boolean {
   return type === 'expense' && ['text', 'receipt', 'app', 'ai'].includes(source);
+}
+
+/** その記録に付ける支払い方法。付けない記録は 0 */
+export function paymentFor(type: EntryType, source: string, defaultId: number): number {
+  return usesDefaultPayment(type, source) ? defaultId : 0;
 }
 
 /**

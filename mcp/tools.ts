@@ -21,7 +21,7 @@ import {
   type AccountKind,
   type Balance,
 } from '../src/assets';
-import { usesDefaultPayment } from '../src/payment';
+import { paymentFor } from '../src/payment';
 import { loadGoals, sanitizeGoal } from '../src/goals';
 import { financialOverview } from '../src/overview';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from '../src/fixed';
@@ -302,7 +302,7 @@ export function createServer(env: McpEnv, userId: string): McpServer {
           store: e.store ?? '',
           date: e.date ?? today,
           source: 'ai',
-          paymentAccountId: usesDefaultPayment(type, 'ai') ? payment : 0,
+          paymentAccountId: paymentFor(type, 'ai', payment),
         });
         added.push(await repo.mustGetEntry(userId, id));
       }

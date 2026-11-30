@@ -20,7 +20,7 @@ import {
 import { loadReport } from './shift/report';
 import { incomingText } from './shift/text';
 import { monthOf, normalize, shiftMonth, todayJST, yen } from './util';
-import { paymentCommand, paymentCommandName, usesDefaultPayment } from './payment';
+import { paymentCommand, paymentCommandName, paymentFor } from './payment';
 
 interface LineEvent {
   type: string;
@@ -332,8 +332,9 @@ async function recordLines(ctx: Ctx, input: string, cats: Category[], today: str
   const ids: number[] = [];
   const payment = await repo.defaultPaymentAccountId(userId);
   for (const e of entries) {
-    const paymentAccountId = usesDefaultPayment(e.type, 'text') ? payment : 0;
-    ids.push(await repo.addEntry(userId, { ...e, source: 'text', paymentAccountId }));
+    ids.push(
+      await repo.addEntry(userId, { ...e, source: 'text', paymentAccountId: paymentFor(e.type, 'text', payment) }),
+    );
   }
   if (ids.length === 1 && !failed.length) return replyRecorded(ctx, await repo.mustGetEntry(userId, ids[0]));
 
