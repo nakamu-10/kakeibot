@@ -160,9 +160,12 @@ CREATE TABLE IF NOT EXISTS accounts (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id    TEXT NOT NULL,
   name       TEXT NOT NULL,
-  kind       TEXT NOT NULL DEFAULT 'savings',   -- 'savings' | 'nisa' | 'ideco' | 'securities' | 'crypto' | 'other' | 'debt'
+  kind       TEXT NOT NULL DEFAULT 'savings',   -- 'savings' | 'emoney' | 'nisa' | 'ideco' | 'securities' | 'crypto' | 'other' | 'card' | 'debt'
   active     INTEGER NOT NULL DEFAULT 1,        -- 解約したら 0（これまでの残高は残す）
   memo       TEXT NOT NULL DEFAULT '',
+  closing_day INTEGER NOT NULL DEFAULT 0,       -- カードの締め日（1〜31。31 は月末。0 は決めていない）
+  payment_day INTEGER NOT NULL DEFAULT 0,       -- カードの支払日（同じ）
+  debit_account_id INTEGER NOT NULL DEFAULT 0,  -- カードの引き落とし口座（accounts.id。0 は決めていない）
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

@@ -4,7 +4,15 @@ import { verifyIdToken } from './line';
 import { json, monthOf, shiftMonth, todayJST } from './util';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from './fixed';
 import { loadGoals, sanitizeGoal } from './goals';
-import { ACCOUNT_KINDS, assetSummary, balanceForm, isInvestment, sanitizeAccount } from './assets';
+import {
+  ACCOUNT_KINDS,
+  assetSummary,
+  balanceForm,
+  isInvestment,
+  isLiability,
+  sanitizeAccount,
+  validDebitAccount,
+} from './assets';
 import { undoBatch } from './changes';
 import { groupByParent, orderCategories, parentError, parentName } from './category';
 import { handleShiftApi } from './shift/api';
@@ -116,10 +124,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   if (method === 'POST' && path === '/goals') {
     const accounts = await repo.accounts(userId);
     const raw = sanitizeGoal(body);
-    // 借金の口座や、ない口座はつながない
+    // 借金・カードの口座や、ない口座はつながない
     const g = {
       ...raw,
-      accountIds: raw.accountIds.filter((id) => accounts.some((a) => a.id === id && a.kind !== 'debt')),
+      accountIds: raw.accountIds.filter((id) => accounts.some((a) => a.id === id && !isLiability(a.kind))),
     };
     if (!g.target) return json({ error: '目標の額を入れてください' }, 400);
     if (g.id && !(await repo.getGoal(userId, g.id))) return json({ error: 'その目標は見つかりませんでした' }, 404);
@@ -134,7 +142,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // 資産（画面からの変更は人が見ているので、変更の履歴には残さない。ADR 0012）
   if (method === 'POST' && path === '/accounts') {
     const a = sanitizeAccount(body);
-    if (a.id && !(await repo.getAccount(userId, a.id))) return json({ error: 'その口座は見つかりませんでした' }, 404);
+    const accounts = await repo.accounts(userId);
+    if (a.id && !accounts.some((x) => x.id === a.id)) return json({ error: 'その口座は見つかりませんでした' }, 404);
+    if (!validDebitAccount(a, accounts))
+      return json({ error: '引き落とし口座には、預金などの口座を選んでください' }, 400);
     return json(await repo.saveAccount(userId, a));
   }
   const accountMatch = path.match(/^\/accounts\/(\d+)$/);

@@ -7,11 +7,13 @@ import { shiftMonth } from './util';
 
 export const ACCOUNT_KINDS = {
   savings: '預金・現金',
+  emoney: '電子マネー',
   nisa: 'NISA',
   ideco: 'iDeCo',
   securities: '証券（課税）',
   crypto: '暗号資産',
   other: 'その他の資産',
+  card: 'クレジットカード',
   debt: '借金',
 } as const;
 
@@ -22,6 +24,9 @@ const INVESTMENT_KINDS = new Set<AccountKind>(['nisa', 'ideco', 'securities', 'c
 /** 入れた額（積立など）を入れる口座か */
 export const isInvestment = (kind: AccountKind) => INVESTMENT_KINDS.has(kind);
 
+/** 残高を借金として数える口座か。カードの残高は、まだ引き落とされていない額 */
+export const isLiability = (kind: AccountKind) => kind === 'debt' || kind === 'card';
+
 export interface Account {
   id: number;
   name: string;
@@ -29,13 +34,17 @@ export interface Account {
   /** 解約した口座は false（これまでの残高は残す） */
   active: boolean;
   memo: string;
+  /** カードだけ。締め日・支払日（1〜31。31 は月末。0 は決めていない）と、引き落とし口座の id（0 は決めていない） */
+  closingDay: number;
+  paymentDay: number;
+  debitAccountId: number;
 }
 
 export interface Balance {
   accountId: number;
   /** 'YYYY-MM' */
   month: string;
-  /** その月の残高。借金は返していない額を正の数で */
+  /** その月の残高。借金とカードは、返していない額を正の数で */
   balance: number;
   /** その月に入れた額（投資の口座だけ） */
   contribution: number;
@@ -43,20 +52,45 @@ export interface Balance {
 
 const isKind = (v: unknown): v is AccountKind => typeof v === 'string' && v in ACCOUNT_KINDS;
 
+const intIn = (v: unknown, min: number, max: number) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= min && n <= max ? n : 0;
+};
+
 /** 画面や AI からの入力の型と範囲をそろえる */
 export function sanitizeAccount(input: Record<string, unknown>): Account {
-  const id = Math.round(Number(input.id));
+  const id = intIn(input.id, 1, Number.MAX_SAFE_INTEGER);
+  const kind = isKind(input.kind) ? input.kind : 'savings';
+  const card = kind === 'card';
+  const debitAccountId = card ? intIn(input.debitAccountId, 1, Number.MAX_SAFE_INTEGER) : 0;
   return {
-    id: Number.isFinite(id) && id > 0 ? id : 0,
+    id,
     name: (typeof input.name === 'string' ? input.name.trim() : '').slice(0, 30) || '口座',
-    kind: isKind(input.kind) ? input.kind : 'savings',
+    kind,
     active: input.active !== false,
     memo: (typeof input.memo === 'string' ? input.memo.trim() : '').slice(0, 100),
+    closingDay: card ? intIn(input.closingDay, 1, 31) : 0,
+    paymentDay: card ? intIn(input.paymentDay, 1, 31) : 0,
+    debitAccountId: debitAccountId === id ? 0 : debitAccountId,
   };
 }
 
+/** カードの引き落とし口座が、ほかの口座のうち借金でもカードでもないものか（決めていなければ問題なし） */
+export function validDebitAccount(a: Account, accounts: Account[]): boolean {
+  if (!a.debitAccountId) return true;
+  return accounts.some((x) => x.id === a.debitAccountId && !isLiability(x.kind));
+}
+
 export function sameAccount(a: Account, b: Account): boolean {
-  return a.name === b.name && a.kind === b.kind && a.active === b.active && a.memo === b.memo;
+  return (
+    a.name === b.name &&
+    a.kind === b.kind &&
+    a.active === b.active &&
+    a.memo === b.memo &&
+    a.closingDay === b.closingDay &&
+    a.paymentDay === b.paymentDay &&
+    a.debitAccountId === b.debitAccountId
+  );
 }
 
 /** その月の時点の残高（その月に入れていなければ、それより前でいちばん新しい残高） */
@@ -76,14 +110,14 @@ function balanceAt(balances: Balance[], accountId: number, month: string): Balan
 export function assetSummary(accounts: Account[], balances: Balance[], thisMonth: string, months = 12) {
   const now = accounts.map((a) => {
     const b = balanceAt(balances, a.id, thisMonth);
-    return { ...a, balance: b?.balance ?? 0, month: b?.month ?? '' };
+    return { ...a, liability: isLiability(a.kind), balance: b?.balance ?? 0, month: b?.month ?? '' };
   });
   const sum = (list: typeof now) => list.reduce((t, a) => t + a.balance, 0);
-  const assets = now.filter((a) => a.kind !== 'debt');
-  const debts = now.filter((a) => a.kind === 'debt');
+  const assets = now.filter((a) => !a.liability);
+  const debts = now.filter((a) => a.liability);
   const assetTotal = sum(assets);
   const allocation = (Object.keys(ACCOUNT_KINDS) as AccountKind[])
-    .filter((kind) => kind !== 'debt')
+    .filter((kind) => !isLiability(kind))
     .map((kind) => {
       const amount = sum(assets.filter((a) => a.kind === kind));
       return {
@@ -102,7 +136,7 @@ export function assetSummary(accounts: Account[], balances: Balance[], thisMonth
     for (const a of accounts) {
       const b = balanceAt(balances, a.id, month);
       if (!b) continue;
-      netWorth += a.kind === 'debt' ? -b.balance : b.balance;
+      netWorth += isLiability(a.kind) ? -b.balance : b.balance;
       // その月に入れていない口座は、前の月から動いていないものとして数える
       if (!isInvestment(a.kind) || b.month !== month) continue;
       const prev = balanceAt(balances, a.id, shiftMonth(month, -1));

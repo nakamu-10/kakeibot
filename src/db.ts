@@ -547,7 +547,10 @@ export class Repo {
   // ---------- 資産 ----------
   async accounts(userId: string): Promise<Account[]> {
     const r = await this.db
-      .prepare('SELECT id, name, kind, active, memo FROM accounts WHERE user_id = ? ORDER BY active DESC, id')
+      .prepare(
+        `SELECT id, name, kind, active, memo, closing_day AS closingDay, payment_day AS paymentDay, debit_account_id AS debitAccountId
+         FROM accounts WHERE user_id = ? ORDER BY active DESC, id`,
+      )
       .bind(userId)
       .all();
     return r.results.map((row) => sanitizeAccount({ ...row, active: row.active === 1 }));
@@ -559,16 +562,22 @@ export class Repo {
 
   /** id が 0 なら足し、そうでなければ上書きする。保存したものを返す */
   async saveAccount(userId: string, a: Account): Promise<Account> {
-    const fields = [a.name, a.kind, a.active ? 1 : 0, a.memo];
+    const fields = [a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay, a.debitAccountId];
     if (a.id > 0) {
       await this.db
-        .prepare('UPDATE accounts SET name = ?, kind = ?, active = ?, memo = ? WHERE id = ? AND user_id = ?')
+        .prepare(
+          `UPDATE accounts SET name = ?, kind = ?, active = ?, memo = ?, closing_day = ?, payment_day = ?, debit_account_id = ?
+           WHERE id = ? AND user_id = ?`,
+        )
         .bind(...fields, a.id, userId)
         .run();
       return a;
     }
     const r = await this.db
-      .prepare('INSERT INTO accounts (name, kind, active, memo, user_id) VALUES (?, ?, ?, ?, ?) RETURNING id')
+      .prepare(
+        `INSERT INTO accounts (name, kind, active, memo, closing_day, payment_day, debit_account_id, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      )
       .bind(...fields, userId)
       .first<{ id: number }>();
     if (!r) throw new Error('insert failed');
@@ -586,8 +595,11 @@ export class Repo {
   /** 消した口座を、同じ id で戻す（取り消し用） */
   async restoreAccount(userId: string, a: Account): Promise<void> {
     await this.db
-      .prepare('INSERT INTO accounts (id, user_id, name, kind, active, memo) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(a.id, userId, a.name, a.kind, a.active ? 1 : 0, a.memo)
+      .prepare(
+        `INSERT INTO accounts (id, user_id, name, kind, active, memo, closing_day, payment_day, debit_account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(a.id, userId, a.name, a.kind, a.active ? 1 : 0, a.memo, a.closingDay, a.paymentDay, a.debitAccountId)
       .run();
   }
 
