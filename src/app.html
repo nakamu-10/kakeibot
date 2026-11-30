@@ -1275,7 +1275,7 @@
                 : `${Number(a.month.slice(5, 7))}月の残高（今月はまだ）`;
             return `<button class="fixed-item ${a.active ? '' : 'stopped'}" onclick="openAccount(${a.id})">
           <span>${esc(a.name)}<small>${esc(kinds[a.kind])}・${a.active ? when : '解約'}</small></span>
-          <span class="amount num ${a.kind === 'debt' ? 'expense' : ''}">${yen(a.balance)}</span></button>`;
+          <span class="amount num ${a.liability ? 'expense' : ''}">${yen(a.balance)}</span></button>`;
           })
           .join('');
       }
@@ -1405,7 +1405,7 @@
         $('gs-name').value = g ? g.name : '';
         $('gs-target').value = g ? g.target : '';
         goalAccounts = new Set(g ? g.accountIds : []);
-        const choices = data.assets.accounts.filter((a) => a.kind !== 'debt' && (a.active || goalAccounts.has(a.id)));
+        const choices = data.assets.accounts.filter((a) => !a.liability && (a.active || goalAccounts.has(a.id)));
         $('gs-accounts-field').style.display = choices.length ? '' : 'none';
         $('gs-accounts').innerHTML = choices
           .map((a) => `<button type="button" class="chip" data-account="${a.id}">${esc(a.name)}</button>`)

@@ -15,7 +15,8 @@ import {
   ACCOUNT_KINDS,
   assetSummary,
   isInvestment,
-  sanitizeAccount,
+  isLiability,
+  mergeAccount,
   type Account,
   type AccountKind,
   type Balance,
@@ -529,9 +530,9 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       const before = args.id ? await repo.getGoal(userId, args.id) : null;
       if (args.id && !before) return error(`id ${args.id} の目標が見つかりません。`);
       const accounts = await repo.accounts(userId);
-      const wrong = args.accountIds.find((id) => !accounts.some((a) => a.id === id && a.kind !== 'debt'));
+      const wrong = args.accountIds.find((id) => !accounts.some((a) => a.id === id && !isLiability(a.kind)));
       if (wrong)
-        return error(`id ${wrong} の口座が見つからないか、借金の口座です。get_assets の id を使ってください。`);
+        return error(`id ${wrong} の口座が見つからないか、借金かカードの口座です。get_assets の id を使ってください。`);
       const saved = await repo.saveGoal(userId, sanitizeGoal({ ...args, id: args.id ?? 0 }));
       await repo.recordChanges(userId, crypto.randomUUID(), [goalChange(before ? 'update' : 'insert', before, saved)]);
       return result({ before, after: saved });
@@ -563,7 +564,7 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       description:
         '口座ごとの今の残高（month はその残高を入れた月。古ければ今の残高を聞いて record_balances で入れる）、資産・借金・純資産の合計、' +
         '資産の種類ごとの割合（allocation）、月ごとの純資産と、投資の口座で入れた額（contribution）と値動き（marketGain）。' +
-        '借金の balance は返していない額。資産の分け方の見直しや推移のふりかえりに使う。銘柄や商品を勧めるのではなく、数字をもとに考え方を一緒に整理する。',
+        '借金とカードの balance は返していない額（liability が true）。資産の分け方の見直しや推移のふりかえりに使う。銘柄や商品を勧めるのではなく、数字をもとに考え方を一緒に整理する。',
       inputSchema: z.object({ months: z.number().int().min(1).max(36).default(12) }),
       annotations: READ_ONLY,
     },
@@ -578,23 +579,29 @@ export function createServer(env: McpEnv, userId: string): McpServer {
     {
       title: '口座を登録・変更する',
       description:
-        '資産や借金の口座を登録する（id を省く）か、変える（id を渡す。すべての項目を送る）。' +
-        '解約した口座は active を false にする（これまでの残高は残る。消すのは家計簿の画面から）。undo_changes で戻せる。',
+        '資産や借金の口座を登録する（id を省く）か、変える（id を渡す。省いた項目は今の値のまま）。' +
+        '解約した口座は active を false にする（これまでの残高は残る。消すのは家計簿の画面から）。' +
+        'クレジットカード（card）は、締め日・支払日（31 は月末）も送る。0 にすると決めていない扱い。undo_changes で戻せる。',
       inputSchema: z.object({
         id: z.number().int().optional(),
         name: z.string().min(1).max(30),
         kind: z
           .enum(Object.keys(ACCOUNT_KINDS) as [AccountKind, ...AccountKind[]])
           .describe(JSON.stringify(ACCOUNT_KINDS)),
-        active: z.boolean().default(true),
+        active: z.boolean().optional().describe('解約したら false。登録で省くと true'),
         memo: z.string().max(100).optional(),
+        closingDay: z.number().int().min(0).max(31).optional().describe('カードの締め日'),
+        paymentDay: z.number().int().min(0).max(31).optional().describe('カードの支払日'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => {
-      const before = args.id ? await repo.getAccount(userId, args.id) : null;
+      const accounts = await repo.accounts(userId);
+      const before = accounts.find((a) => a.id === args.id) ?? null;
       if (args.id && !before) return error(`id ${args.id} の口座が見つかりません。`);
-      const saved = await repo.saveAccount(userId, sanitizeAccount({ ...args, id: args.id ?? 0 }));
+      // 省いた項目は入力に現れない（zod の optional）ので、前の値のまま残る
+      const account = mergeAccount(before ?? undefined, { ...args, id: args.id ?? 0 });
+      const saved = await repo.saveAccount(userId, account);
       await repo.recordChanges(userId, crypto.randomUUID(), [
         accountChange(before ? 'update' : 'insert', before, saved),
       ]);

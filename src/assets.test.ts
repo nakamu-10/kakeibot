@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { assetSummary, balanceForm, isInvestment, sameAccount, sanitizeAccount, type Balance } from './assets';
+import {
+  assetSummary,
+  balanceForm,
+  isInvestment,
+  isLiability,
+  mergeAccount,
+  sameAccount,
+  sanitizeAccount,
+  type Balance,
+} from './assets';
 
 describe('sanitizeAccount', () => {
   it('型と範囲をそろえる。知らない種類は預金に', () => {
@@ -9,6 +18,8 @@ describe('sanitizeAccount', () => {
       kind: 'nisa',
       active: true,
       memo: '',
+      closingDay: 0,
+      paymentDay: 0,
     });
     expect(sanitizeAccount({ kind: 'gold', active: false })).toMatchObject({
       name: '口座',
@@ -21,10 +32,36 @@ describe('sanitizeAccount', () => {
     expect(isInvestment('savings')).toBe(false);
     expect(isInvestment('debt')).toBe(false);
   });
+  it('カードだけ締め日・支払日を持つ。範囲の外は決めていない扱い', () => {
+    const input = { id: 5, closingDay: 27, paymentDay: 4 };
+    expect(sanitizeAccount({ ...input, kind: 'card' })).toMatchObject({ closingDay: 27, paymentDay: 4 });
+    expect(sanitizeAccount({ ...input, kind: 'emoney' })).toMatchObject({ closingDay: 0, paymentDay: 0 });
+    expect(sanitizeAccount({ id: 5, kind: 'card', closingDay: 32, paymentDay: 0 })).toMatchObject({
+      closingDay: 0,
+      paymentDay: 0,
+    });
+  });
+  it('借金とカードは借金として数える', () => {
+    expect(isLiability('card')).toBe(true);
+    expect(isLiability('debt')).toBe(true);
+    expect(isLiability('emoney')).toBe(false);
+  });
+  it('直すとき、入力にない項目は今の値のまま。種類をカードから変えたら日は消える', () => {
+    const card = sanitizeAccount({ id: 3, name: 'カード', kind: 'card', active: false, closingDay: 27, paymentDay: 4 });
+    // 画面は締め日などを送らない。AI は active を省くことがある
+    expect(mergeAccount(card, { id: 3, name: '新しい名前', kind: 'card', memo: '' })).toEqual({
+      ...card,
+      name: '新しい名前',
+    });
+    expect(mergeAccount(card, { id: 3, closingDay: 0 })).toMatchObject({ closingDay: 0, paymentDay: 4 });
+    expect(mergeAccount(card, { id: 3, kind: 'savings' })).toMatchObject({ closingDay: 0, paymentDay: 0 });
+    expect(mergeAccount(undefined, { name: '銀行' })).toMatchObject({ id: 0, active: true, kind: 'savings' });
+  });
   it('id 以外が同じなら同じ', () => {
     const a = sanitizeAccount({ id: 1, name: '銀行' });
     expect(sameAccount(a, { ...a, id: 2 })).toBe(true);
     expect(sameAccount(a, { ...a, kind: 'other' })).toBe(false);
+    expect(sameAccount(a, { ...a, paymentDay: 4 })).toBe(false);
   });
 });
 
@@ -61,6 +98,21 @@ describe('assetSummary', () => {
       { kind: 'savings', label: '預金・現金', amount: 320000, share: 0.667 },
       { kind: 'nisa', label: 'NISA', amount: 160000, share: 0.333 },
     ]);
+  });
+
+  it('カードの残高は借金、電子マネーは資産に数える', () => {
+    const card = sanitizeAccount({ id: 4, name: 'カード', kind: 'card' });
+    const paypay = sanitizeAccount({ id: 5, name: 'PayPay', kind: 'emoney' });
+    const s = assetSummary(
+      [bank, card, paypay],
+      [b(1, '2026-11', 100000), b(4, '2026-11', 30000), b(5, '2026-11', 5000)],
+      '2026-11',
+      1,
+    );
+    expect(s.totals).toEqual({ assets: 105000, debts: 30000, netWorth: 75000 });
+    expect(s.allocation.map((x) => x.kind)).toEqual(['savings', 'emoney']);
+    expect(s.accounts.map((x) => x.liability)).toEqual([false, true, false]);
+    expect(s.history.at(-1)?.netWorth).toBe(75000);
   });
 
   it('月ごとの純資産と、入れた額・値動き', () => {

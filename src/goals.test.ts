@@ -31,9 +31,9 @@ describe('sameGoal', () => {
 
 describe('savedOf', () => {
   const accounts = [
-    { id: 1, kind: 'savings', balance: 120000 },
-    { id: 2, kind: 'savings', balance: 80000 },
-    { id: 3, kind: 'debt', balance: 500000 },
+    { id: 1, liability: false, balance: 120000 },
+    { id: 2, liability: false, balance: 80000 },
+    { id: 3, liability: true, balance: 500000 },
   ];
   it('口座をつないでいれば残高の合計（借金は数えない）、なければ入れた額', () => {
     expect(savedOf(sanitizeGoal({ saved: 1, accountIds: [1, 2, 3] }), accounts)).toBe(200000);

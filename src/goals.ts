@@ -101,10 +101,10 @@ export function goalPlan(goal: Goal, thisMonth: string, surplus: number | null) 
   };
 }
 
-/** 今貯まっている額。口座をつないでいれば、その今の残高の合計（借金の口座は数えない） */
-export function savedOf(goal: Goal, accounts: { id: number; kind: string; balance: number }[]): number {
+/** 今貯まっている額。口座をつないでいれば、その今の残高の合計（借金とカードの口座は数えない） */
+export function savedOf(goal: Goal, accounts: { id: number; liability: boolean; balance: number }[]): number {
   if (!goal.accountIds.length) return goal.saved;
-  return accounts.filter((a) => goal.accountIds.includes(a.id) && a.kind !== 'debt').reduce((t, a) => t + a.balance, 0);
+  return accounts.filter((a) => goal.accountIds.includes(a.id) && !a.liability).reduce((t, a) => t + a.balance, 0);
 }
 
 /** 目標と見通しを、直近3か月（今月を除く）の収支から出す。画面と AI で同じものを使う */

@@ -4,7 +4,7 @@ import { verifyIdToken } from './line';
 import { json, monthOf, shiftMonth, todayJST } from './util';
 import { findRecurring, monthlyTotal, sanitizeFixedCost } from './fixed';
 import { loadGoals, sanitizeGoal } from './goals';
-import { ACCOUNT_KINDS, assetSummary, balanceForm, isInvestment, sanitizeAccount } from './assets';
+import { ACCOUNT_KINDS, assetSummary, balanceForm, isInvestment, isLiability, mergeAccount } from './assets';
 import { undoBatch } from './changes';
 import { groupByParent, orderCategories, parentError, parentName } from './category';
 import { handleShiftApi } from './shift/api';
@@ -116,10 +116,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   if (method === 'POST' && path === '/goals') {
     const accounts = await repo.accounts(userId);
     const raw = sanitizeGoal(body);
-    // 借金の口座や、ない口座はつながない
+    // 借金・カードの口座や、ない口座はつながない
     const g = {
       ...raw,
-      accountIds: raw.accountIds.filter((id) => accounts.some((a) => a.id === id && a.kind !== 'debt')),
+      accountIds: raw.accountIds.filter((id) => accounts.some((a) => a.id === id && !isLiability(a.kind))),
     };
     if (!g.target) return json({ error: '目標の額を入れてください' }, 400);
     if (g.id && !(await repo.getGoal(userId, g.id))) return json({ error: 'その目標は見つかりませんでした' }, 404);
@@ -133,9 +133,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
 
   // 資産（画面からの変更は人が見ているので、変更の履歴には残さない。ADR 0012）
   if (method === 'POST' && path === '/accounts') {
-    const a = sanitizeAccount(body);
-    if (a.id && !(await repo.getAccount(userId, a.id))) return json({ error: 'その口座は見つかりませんでした' }, 404);
-    return json(await repo.saveAccount(userId, a));
+    const accounts = await repo.accounts(userId);
+    const before = accounts.find((x) => x.id === Number(body.id));
+    if (Number(body.id) && !before) return json({ error: 'その口座は見つかりませんでした' }, 404);
+    return json(await repo.saveAccount(userId, mergeAccount(before, body)));
   }
   const accountMatch = path.match(/^\/accounts\/(\d+)$/);
   if (method === 'DELETE' && accountMatch) {
