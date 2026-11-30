@@ -37,7 +37,8 @@ const namesOf = (a: Account) => [normalize(a.name).toLowerCase(), ...words(a.ali
 /**
  * 1行の終わりか頭の語が口座の名前か呼び名なら、その語（word）を外して口座の id を返す（「ランチ 800 ペイペイ」）。
  * 文の途中は見ない。メモの中の言葉を取り違えないため（ADR 0019）。
- * 外すと金額だけになるとき（「楽天 3000」）は、その語をメモに残す
+ * 外すと金額だけになるとき（「楽天 3000」）は、その語をメモに残す。
+ * atHead は外した語（word）が頭にあったかで、語を外さなかったときは false
  */
 export function splitPaymentWord(
   line: string,
