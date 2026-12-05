@@ -77,7 +77,7 @@ const BAR_WIDTH = 168;
 // 4.7 インチの iPhone SE の中のウィジェットは、余白を除くと約289pt しかない
 const BAR_WIDTH_WIDE = 260;
 
-/** 残りの割合のリング。Path に弧がないので、短い線をつないで描く */
+/** 使った割合のリング。Path に弧がないので、短い線をつないで描く */
 function ringImage(ratio, over) {
   const size = 64;
   const line = 8;
@@ -180,14 +180,16 @@ function renderSmall(data) {
   return widget;
 }
 
-/** リングの中の割合。少しでも残っていれば 0% と出さず、返金で予算より多く残っても 100% までにする */
-function ringLabel(remaining, budget) {
-  if (remaining < 0) return '超過';
-  if (remaining === 0) return '0%';
-  return `${Math.min(100, Math.max(1, Math.floor((remaining * 100) / budget)))}%`;
+/**
+ * リングの中の、使った割合。トークや家計簿っとの画面の「…% 使用」と同じく切り捨てる。
+ * 四捨五入だと 79.6% が「80%」と出て、まだ8割に届いていないのに届いたように見える
+ */
+function ringLabel(spent, budget) {
+  if (spent > budget) return '超過';
+  return `${Math.max(0, Math.floor((spent * 100) / budget))}%`;
 }
 
-/** 中・大・iPad の特大：左に全体の残りのリング、右にカテゴリの使った割合の棒 */
+/** 中・大・iPad の特大：左に全体の使った割合のリング、右にカテゴリの使った割合の棒 */
 function renderWide(data, rows) {
   const widget = newWidget();
   // 中身は幅いっぱいにならないので、左右の空きが同じになるよう真ん中に置く
@@ -201,14 +203,19 @@ function renderWide(data, rows) {
   const body = content.addStack();
   body.topAlignContent();
   if (data.total) {
-    const { remaining, budget } = data.total;
+    const { remaining, budget, spent } = data.total;
     const left = body.addStack();
     left.layoutVertically();
     const ring = left.addStack();
     ring.size = new Size(64, 64);
-    ring.backgroundImage = ringImage(Math.min(1, Math.max(0, remaining / budget)), remaining < 0);
+    ring.backgroundImage = ringImage(Math.min(1, Math.max(0, spent / budget)), remaining < 0);
     ring.centerAlignContent();
-    addLine(ring, ringLabel(remaining, budget), Font.boldRoundedSystemFont(14), INK);
+    const label = ring.addStack();
+    label.layoutVertically();
+    label.centerAlignContent();
+    addLine(label, ringLabel(spent, budget), Font.boldRoundedSystemFont(14), INK);
+    // 割合だけだと、残りか使ったかが分からない
+    if (remaining >= 0) addLine(label, '使用', Font.systemFont(9), SUB);
     left.addSpacer(4);
     addLine(left, yen(remaining), Font.boldRoundedSystemFont(16), remaining < 0 ? RED : GREEN);
     addLine(left, `予算 ${yen(budget)}`, Font.systemFont(10), SUB);

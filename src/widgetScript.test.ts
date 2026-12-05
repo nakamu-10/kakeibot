@@ -229,11 +229,12 @@ describe('Scriptable のウィジェット', () => {
     expect(texts(run)).toContain('Scriptable でこのスクリプトを開いて、キーを貼ってください。');
   });
 
-  it('中の大きさでは、全体の残りの割合をリングに、カテゴリの使った割合を棒にする', async () => {
+  it('中の大きさでは、全体とカテゴリの使った割合を、リングと棒にする', async () => {
     const run = await runWidget({ key: 'k', family: 'medium' });
     expect(texts(run)).toEqual([
       expect.stringMatching(/^12月の残り・あと27日・\d{1,2}:\d{2} 時点$/),
-      '45%',
+      '55%',
+      '使用',
       '¥22,500',
       '予算 ¥50,000',
       '食費',
@@ -260,7 +261,17 @@ describe('Scriptable のウィジェット', () => {
     const total = { name: '全体', budget: 50000, spent: 52000, remaining: -2000 };
     const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
     expect(texts(run)).toContain('超過');
+    expect(texts(run)).not.toContain('使用');
     expect(run.boxes.find((b) => b.backgroundImage)?.backgroundImage?.strokes).toEqual(['#8e8e93', '#ef4444']);
+  });
+
+  it('リングの割合は、トークと同じく切り捨てる。少しだけ使ったときは 0% になる', async () => {
+    const total = { name: '全体', budget: 1000, spent: 796, remaining: 204 };
+    const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
+    expect(texts(run)).toContain('79%');
+    const little = { name: '全体', budget: 50000, spent: 100, remaining: 49900 };
+    const run2 = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: little }) });
+    expect(texts(run2)).toContain('0%');
   });
 
   it('中の大きさで全体の予算がなければ、リングを出さずに棒を広げる', async () => {
@@ -286,19 +297,19 @@ describe('Scriptable のウィジェット', () => {
     expect(texts(run).filter((t) => /^c\d$/.test(t))).toHaveLength(rows);
   });
 
-  it('リングの割合は、少しでも残っていれば1%、予算より多く残れば100%と出す', async () => {
+  it('リングの割合は、少しでも残っていれば100%と出さず、返金で使った額が負なら0%と出す', async () => {
     const tiny = { name: '全体', budget: 50000, spent: 49990, remaining: 10 };
     const extra = { name: '全体', budget: 50000, spent: -1000, remaining: 51000 };
     const a = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: tiny }) });
     const b = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: extra }) });
-    expect(texts(a)).toContain('1%');
-    expect(texts(b)).toContain('100%');
+    expect(texts(a)).toContain('99%');
+    expect(texts(b)).toContain('0%');
   });
 
   it('アプリで開いたときの見本は、グラフの入る中の大きさで出す', async () => {
     const run = await runWidget({ key: 'k', inApp: true, typed: 'k' });
     expect(run.presented).toBe(true);
-    expect(texts(run)).toContain('45%');
+    expect(texts(run)).toContain('55%');
   });
 
   it('アプリで開くと、貼ったキーを前後の空白を除いてしまい、見本を出す', async () => {
