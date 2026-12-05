@@ -182,9 +182,15 @@ function renderSmall(data) {
 /** 中と大：左に全体の残りのリング、右にカテゴリの使った割合の棒 */
 function renderWide(data) {
   const widget = newWidget();
-  addLine(widget, `${header(data)}・${readAt(new Date())}`, Font.semiboldSystemFont(12), SUB);
-  widget.addSpacer(8);
-  const body = widget.addStack();
+  // 中身は幅いっぱいにならないので、左右の空きが同じになるよう真ん中に置く
+  const outer = widget.addStack();
+  outer.addSpacer(null);
+  const content = outer.addStack();
+  content.layoutVertically();
+  outer.addSpacer(null);
+  addLine(content, `${header(data)}・${readAt(new Date())}`, Font.semiboldSystemFont(12), SUB);
+  content.addSpacer(8);
+  const body = content.addStack();
   body.topAlignContent();
   if (data.total) {
     const { remaining, budget } = data.total;
