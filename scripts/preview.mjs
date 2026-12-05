@@ -212,9 +212,12 @@ let fixedCosts = [
 // 架空の固定費は親カテゴリに付けているので、親でまとめない
 const previewBudgetUse = (month, expense, groups) => {
   const byGroup = new Map();
+  const savings = new Set(categories.filter((c) => c.saving).map((c) => c.name));
+  const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
   for (const f of fixedCosts) {
-    if (!f.active || !f.autoRecord || (f.cycle === 'yearly' && f.month !== Number(month.slice(5)))) continue;
-    const paid = `${month}-${String(f.day).padStart(2, '0')}` <= today ? f.amount : 0;
+    if (!f.active || !f.autoRecord || savings.has(f.category)) continue;
+    if (f.cycle === 'yearly' && f.month !== Number(month.slice(5))) continue;
+    const paid = `${month}-${String(Math.min(f.day, lastDay)).padStart(2, '0')}` <= today ? f.amount : 0;
     const g = byGroup.get(f.category) ?? { total: 0, paid: 0 };
     byGroup.set(f.category, { total: g.total + f.amount, paid: g.paid + paid });
   }

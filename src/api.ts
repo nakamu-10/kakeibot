@@ -72,15 +72,18 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       // 固定費を除いた予算と支出（ADR 0021）。カテゴリの use が null なら、固定費だけで予算に届いている
       budgetUse: {
         total: budget ? budgetUse(summary.expense, budget, monthFixedCosts.all) : null,
-        categories: catBudgets.map((cb) => ({
-          categoryName: cb.categoryName,
-          use: budgetUse(
-            groups.find((g) => g.name === cb.categoryName)?.total ?? 0,
-            cb.amount,
-            monthFixedCosts.byGroup.get(cb.categoryName),
-            true,
-          ),
-        })),
+        // 0円の予算は割合が出せないので、予算がないものとして扱う（#70）
+        categories: catBudgets
+          .filter((cb) => cb.amount > 0)
+          .map((cb) => ({
+            categoryName: cb.categoryName,
+            use: budgetUse(
+              groups.find((g) => g.name === cb.categoryName)?.total ?? 0,
+              cb.amount,
+              monthFixedCosts.byGroup.get(cb.categoryName),
+              true,
+            ),
+          })),
       },
       categories: orderCategories(categories),
       remind,

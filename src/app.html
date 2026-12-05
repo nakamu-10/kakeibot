@@ -830,6 +830,8 @@
       const color = (i) => CAT_COLORS[i] ?? CAT_COLORS.at(-1);
       const yen = (n) => (n < 0 ? '-¥' : '¥') + Math.abs(n).toLocaleString('ja-JP');
       /** 予算の使い具合の文。u は API の budgetUse（固定費を除いた予算と支出）。category ならカテゴリの行の短い形 */
+      /** 固定費だけで予算に届くと分母が 0 以下になる。超えていなければ使い切り（1）、超えていれば超過として見せる */
+      const useRate = (u) => (u.budget > 0 ? u.spent / u.budget : u.spent > u.budget ? Infinity : 1);
       function budgetText(u, category) {
         if (u.budget <= 0) {
           return u.spent > u.budget
@@ -837,9 +839,11 @@
             : '予算は固定費だけで使い切っています';
         }
         const rate = u.spent / u.budget;
+        // トークの返信（budgetLine）と同じく、8割に届く前に「80%」と出さず、¥1 超えても「100%」と出さない
+        const percent = rate > 1 ? Math.ceil(rate * 100) : Math.floor(rate * 100);
         const base = u.fixed
-          ? `固定費${category ? '' : ` ${yen(u.fixed)} `}を除いた ${yen(u.budget)} のうち ${Math.round(rate * 100)}%`
-          : `予算 ${yen(u.budget)} のうち ${Math.round(rate * 100)}%`;
+          ? `固定費${category ? '' : ` ${yen(u.fixed)} `}を除いた ${yen(u.budget)} のうち ${percent}%`
+          : `予算 ${yen(u.budget)} のうち ${percent}%`;
         if (!category) return `${base} を使いました`;
         return `${base}（${rate > 1 ? `${yen(u.spent - u.budget)} 超過` : `残り ${yen(u.budget - u.spent)}`}）`;
       }
@@ -912,8 +916,7 @@
         $('s-saving').textContent = yen(data.saving);
         const total = data.budgetUse.total;
         if (total) {
-          // 固定費だけで予算に届くと分母が 0 以下になる。そのときは使い切ったものとして見せる
-          const rate = total.budget > 0 ? total.spent / total.budget : Infinity;
+          const rate = useRate(total);
           $('budget-box').style.display = '';
           $('budget-left').textContent = yen(total.budget - total.spent);
           $('budget-left').className = 'num ' + (rate > 1 ? 'expense' : '');
@@ -942,10 +945,9 @@
               .join('')}</div>` +
             data.groups
               .map((g, i) => {
-                // 固定費だけで予算に届き、ほかに使っていないものは use が null。0円の予算（#70）とあわせて、予算がないものとして扱う
-                const found = catUses.find((b) => b.categoryName === g.name)?.use;
-                const cb = found && (found.budget > 0 || found.fixed) ? found : null;
-                const rate = !cb ? 0 : cb.budget > 0 ? cb.spent / cb.budget : Infinity;
+                // 固定費だけで予算に届き、ほかに使っていないものは use が null。予算がないものとして扱う
+                const cb = catUses.find((b) => b.categoryName === g.name)?.use;
+                const rate = cb ? useRate(cb) : 0;
                 const budgetHtml = cb
                   ? `<div class="cat-budget-sub ${rate > 1 ? 'expense' : ''}">${budgetText(cb, true)}</div>`
                   : '';
