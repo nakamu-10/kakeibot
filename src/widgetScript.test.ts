@@ -271,15 +271,19 @@ describe('Scriptable のウィジェット', () => {
     ).toEqual([260, 260, 260, 260]);
   });
 
-  it('大の大きさでは、カテゴリを8行まで出す', async () => {
+  it.each([
+    ['medium', 4],
+    ['large', 8],
+    ['extraLarge', 8],
+  ])('%s の大きさでは、カテゴリを%i行まで出す', async (family, rows) => {
     const categories = Array.from({ length: 9 }, (_, i) => ({
       name: `c${String(i)}`,
       budget: 1000,
       spent: 0,
       remaining: 1000,
     }));
-    const run = await runWidget({ key: 'k', family: 'large', body: JSON.stringify({ ...OK, categories }) });
-    expect(texts(run).filter((t) => /^c\d$/.test(t))).toHaveLength(8);
+    const run = await runWidget({ key: 'k', family, body: JSON.stringify({ ...OK, categories }) });
+    expect(texts(run).filter((t) => /^c\d$/.test(t))).toHaveLength(rows);
   });
 
   it('リングの割合は、少しでも残っていれば1%、予算より多く残れば100%と出す', async () => {
