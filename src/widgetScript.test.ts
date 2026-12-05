@@ -265,10 +265,13 @@ describe('Scriptable のウィジェット', () => {
     expect(run.boxes.find((b) => b.backgroundImage)?.backgroundImage?.strokes).toEqual(['#8e8e93', '#ef4444']);
   });
 
-  it('リングの割合は、トークと同じく切り捨てる', async () => {
+  it('リングの割合は、トークと同じく切り捨てる。少しだけ使ったときは 0% になる', async () => {
     const total = { name: '全体', budget: 1000, spent: 796, remaining: 204 };
     const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
     expect(texts(run)).toContain('79%');
+    const little = { name: '全体', budget: 50000, spent: 100, remaining: 49900 };
+    const run2 = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: little }) });
+    expect(texts(run2)).toContain('0%');
   });
 
   it('中の大きさで全体の予算がなければ、リングを出さずに棒を広げる', async () => {
