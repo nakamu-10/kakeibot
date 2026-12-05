@@ -3,7 +3,8 @@ import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
-  { ignores: ['node_modules/', '**/.wrangler/', 'scripts/', 'dist/', 'dist-mcp/'] },
+  // docs/widget/ は iPhone の Scriptable で動くスクリプトで、Worker の型の外にある
+  { ignores: ['node_modules/', '**/.wrangler/', 'scripts/', 'docs/widget/', 'dist/', 'dist-mcp/'] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

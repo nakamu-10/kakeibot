@@ -19,7 +19,7 @@
 - 2026-11-29 に本番に出したもの：PR #38（記録の返信にカテゴリ予算の残りと、8割・9割・10割の警告）。ボットだけで、MCP と移行 SQL はなし。2026-11-29 にユーザーが実機で、警告の吹き出しとクイックリプライを確かめた
 - 2026-11-29 に本番に出したもの：PR #40（ボットのどの返信にも「グラフ」「レシート撮影」を左端に付ける）。ボットだけで、移行 SQL はなし。2026-11-29 にユーザーが実機で、ボタンが左端に並ぶのを確かめた
 - まだ本番に出していないもの：ADR 0019 の支払い方法（PR #50 口座の種類、PR #51 いつもの支払い方法、PR #52 呼び名と店の言葉、PR #53 口座の画面の欄）。デプロイの前に `migrations/0017_card_account.sql`・`0018_default_payment.sql`・`0019_payment_words.sql` を順に本番に流す。デプロイしたら、ユーザーが資産の画面でカード（エポス・三井住友カードNL・メルカリカード・楽天カード）と PayPay の口座を足し、締め日・支払日・呼び名・店の言葉といつもの支払い方法を入れる。「その他収入」のキーワードから「メルカリ」を外す（メルカリで買った記録が収入になるため。ユーザーが画面で外すと決めた）
-- まだ本番に出していないもの：ADR 0020 の iPhone のウィジェット（PR #60 のキーと予算の残りの API、設定画面のキーの欄）。デプロイの前に `migrations/0020_widget_keys.sql` を本番に流す
+- まだ本番に出していないもの：ADR 0020 の iPhone のウィジェット（PR #60 のキーと予算の残りの API、PR #61 の設定画面のキーの欄）。デプロイの前に `migrations/0020_widget_keys.sql` を本番に流す
 - リッチメニューは 2026-11-29 に本番で試して外した（ADR 0018）。作るスクリプトも消した
 
 ### できていること（main）
@@ -45,7 +45,7 @@
 
 ## 次にすること
 
-0. 予算の残りを iPhone のウィジェットで見る（ADR 0020。Google Tasks「エージェントタスク」から。ユーザーは iPhone）。キーと `GET /widget/remaining`（PR #60）、LIFF の設定画面でキーを作る・作り直す・消す欄はできた。次は Scriptable のスクリプトと置き方の説明。Scriptable の今の API はドキュメントで確かめてから書く
+0. 予算の残りを iPhone のウィジェットで見る（ADR 0020。Google Tasks「エージェントタスク」から。ユーザーは iPhone）。キーと `GET /widget/remaining`（PR #60）、設定画面のキーの欄（PR #61）、Scriptable のスクリプト（`docs/widget/kakeibot.js`）と置き方（`docs/widget.md`）ができた。本番に出したら、ユーザーが iPhone で置いて確かめる（LINE の中でキーをコピーできるか、小と中の大きさで文字がはみ出さないか、ダークモード）
 1. ユーザーが AI アプリで相談してみて、困ったところ・数字のずれを聞く（11月の収入は記録された。2026-12-01 に MCP で確かめた）
 2. LIFF 画面をブラウザ（ホーム画面）から開くと、ID トークンの期限が短く毎回 LINE ログインになる。サーバーが30日ほど使えるログイン状態を Cookie で渡す案をユーザーと話した（鍵の設計なので ADR を書き、一晩おいてマージする。署名用のシークレットが1つ増える）。先に LINE の ID トークンの期限をドキュメントで確かめる
 3. 「AI 連携のレベル」の Lv6（通知）：予算の8割・9割・10割をまたいだら、トークの記録の返信に別の吹き出しで知らせるところまでできた。LIFF・AI・固定費の自動記録でまたいだときのプッシュはまだ。次は週のふりかえり
@@ -78,6 +78,7 @@
 - MCP の認可（`/authorize` など）は、`npm run dev:mcp`（ポート 8791）に curl で DCR の登録と `/authorize` を送って確かめる。`--var EXTRA_REDIRECT_URIS:...` で戻り先を足せる
 - 本番の MCP でつながらないときは、`npx wrangler tail -c mcp/wrangler.toml --format json` をバックグラウンドで動かし（読むだけ）、`callback:` のログを見る。つながるまで数秒かかるので、先に curl を1回送って確かめる
 - AI アプリがつながらなくなったら、コネクタを削除して追加し直す。Gemini は接続の解除だけだと、古い登録を使い回して許可のあとに止まった
+- Scriptable のウィジェットは iPhone でしか動かない。手元では Scriptable の部品（`ListWidget`・`Request`・`Keychain` など）をまねたものを Node で読ませて、出る文と色を確かめた。ドキュメントは `https://scriptable.app/docs/reference/<名前>/`（古い `docs.scriptable.app` は 404）
 - `node_modules` の一部が pnpm の形になっていて、手元に `pnpm-lock.yaml` がある（ユーザーのもの。commit しない）。`@modelcontextprotocol/client` は `node_modules/.pnpm/...` からでないと読めない
 - README の画面を撮り直すときは、プレビューを Edge の headless で開き、DevTools Protocol の `Emulation.setDeviceMetricsOverride`（幅 390・2倍・mobile）で撮る。資産のタブは架空のデータだと純資産が ¥0 になるので載せていない。実機の画面は、名前・アイコン・時刻と電池の欄を外して切り抜き、メタデータのない PNG で保存し直す（リポジトリは公開）
 - ボットをローカルで試すときは、`npx wrangler dev --port 8787 --var LINE_CHANNEL_SECRET:localtest` を動かし、`LINE_CHANNEL_SECRET=localtest USER_ID=Utest node scripts/webhook.mjs "ランチ 800"` で送って、`npx wrangler d1 execute kakeibo --local` で DB を見る（`.dev.vars` を読まずに済む）。返信は LINE に届かないが、記録は残る。試したデータは消す

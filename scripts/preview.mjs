@@ -12,7 +12,7 @@ const thisMonth = today.slice(0, 7);
 
 // スクリーンショット用：?tab=list でそのタブ、?click=fab でその id のボタンを押した状態、?scroll=id でその場所まで動かす
 const LIFF_STUB = `<script>
-window.liff = { init: async () => {}, isLoggedIn: () => true, getIDToken: () => 'preview', login() {} };
+window.liff = { init: async () => {}, isLoggedIn: () => true, getIDToken: () => 'preview', login() {}, openWindow: ({ url }) => window.open(url) };
 addEventListener('load', () => setTimeout(() => {
   const tab = new URLSearchParams(location.search).get('tab');
   if (tab) document.querySelector('nav [data-tab="' + tab + '"]')?.click();

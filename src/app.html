@@ -555,6 +555,7 @@
           <p class="muted" id="widget-status" style="margin: 0 0 8px"></p>
           <button class="btn soft wide" id="widget-create">キーを作る</button>
           <button class="btn danger wide" id="widget-delete" style="margin-top: 8px">キーを消す</button>
+          <button class="btn text wide" id="widget-guide">ウィジェットの置き方</button>
         </section>
         <section class="card">
           <h2>支出のカテゴリ</h2>
@@ -1742,6 +1743,9 @@
         renderWidgetKey();
         toast('キーを作りました');
       };
+      // LINE の中で開くと設定の画面から離れてしまい、キーのコピーに戻れないので、外のブラウザで開く
+      $('widget-guide').onclick = () =>
+        liff.openWindow({ url: 'https://github.com/nakamu-10/kakeibot/blob/main/docs/widget.md', external: true });
       $('widget-copy').onclick = async () => {
         try {
           await navigator.clipboard.writeText($('widget-key').value);
