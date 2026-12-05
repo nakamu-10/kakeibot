@@ -137,26 +137,6 @@ h2 {
   height: 190px;
 }
 
-/* ---------- 表 ---------- */
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-td,
-th {
-  padding: 8px 0;
-  text-align: left;
-}
-th {
-  font-size: 13px;
-  font-weight: normal;
-  color: var(--sub);
-}
-td.num,
-th.num {
-  text-align: right;
-}
-
 /* ---------- 入力部品 ---------- */
 input,
 select {
