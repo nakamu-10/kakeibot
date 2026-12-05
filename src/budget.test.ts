@@ -303,6 +303,18 @@ describe('budgetReport', () => {
     expect(r.line).toBe('予算を ¥10,000 超えています（固定費だけで予算に届いています）');
   });
 
+  it('全体の予算と固定費が同じで、ほかに使っていなければ使い切りと出す', () => {
+    const r = budgetReport({
+      spent: 70000,
+      added: 0,
+      budget: 70000,
+      fixed: { total: 70000, paid: 70000 },
+      today,
+      warn: false,
+    });
+    expect(r.line).toBe('予算は固定費だけで使い切っています');
+  });
+
   it('記録を消した固定費があっても、使った額を負にしない', () => {
     const r = budgetReport({
       spent: 1000,

@@ -14,7 +14,11 @@ type Spending = Pick<Entry, 'type' | 'category' | 'amount'>;
 export function budgetLine(spent: number, budget: number, name = '', fixed = 0): string {
   const prefix = name ? `${name}の` : '';
   const scope = fixed ? '固定費を除いて' : '';
-  if (budget <= 0) return `${prefix}予算を ${yen(spent - budget)} 超えています（固定費だけで予算に届いています）`;
+  if (budget <= 0 && fixed) {
+    return spent > budget
+      ? `${prefix}予算を ${yen(spent - budget)} 超えています（固定費だけで予算に届いています）`
+      : `${prefix}予算は固定費だけで使い切っています`;
+  }
   if (spent > budget) {
     // 切り捨てると ¥1 超えただけでも「100% 使用」になり、超えたように見えない
     const over = Math.ceil((spent * 100) / budget);
