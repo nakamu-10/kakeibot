@@ -913,19 +913,26 @@
       function renderBalance() {
         const now = data.income - data.expense;
         const o = data.outlook;
-        // カレンダーが読めなかったときは、給料が抜けていると分かるように内訳を出す
-        const projected = o && (o.incomeLeft || o.fixedLeft || o.calendarError);
+        const projected = o && (o.incomeLeft || o.fixedLeft);
         const balance = projected ? o.balance : now;
         $('s-balance-label').textContent = projected ? '月末の見込み' : '収支';
         $('s-balance').textContent = signedYen(balance);
         $('s-balance').className = 'value num ' + signClass(balance);
-        $('s-outlook').style.display = projected ? '' : 'none';
-        if (!projected) return;
+        $('s-outlook').style.display = projected || o?.missing ? '' : 'none';
+        if (!projected && !o?.missing) return;
+        const missing = {
+          salary: 'シフトのカレンダーを読めなかったので、給料の予定は入っていません。',
+          all: '入る予定を読めなかったので、給料と仕送りは入っていません。',
+        };
+        if (!projected) {
+          $('s-outlook').textContent = missing[o.missing];
+          return;
+        }
         const day = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
         const lines = [`今の収支 ${signedYen(now)}`];
         if (o.incomeLeft) lines.push(`入る予定 ${signedYen(o.incomeLeft)}（${o.payDates.map(day).join('・')}）`);
         if (o.fixedLeft) lines.push(`払う固定費 ${signedYen(-o.fixedLeft)}`);
-        if (o.calendarError) lines.push('シフトのカレンダーを読めなかったので、給料の予定は入っていません。');
+        if (o.missing) lines.push(missing[o.missing]);
         $('s-outlook').textContent = lines.join('\n');
       }
 

@@ -216,7 +216,10 @@ const previewOutlook = (month, income, expense) => {
     { payDate: `${month}-25`, total: 187000 },
   ].filter((x) => x.payDate > today);
   const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
-  const savings = new Set(categories.filter((c) => c.saving).map((c) => c.name));
+  const savingIds = new Set(categories.filter((c) => c.saving).map((c) => c.id));
+  const savings = new Set(
+    categories.filter((c) => savingIds.has(c.id) || savingIds.has(c.parentId)).map((c) => c.name),
+  );
   const fixedLeft = fixedCosts
     .filter((f) => f.active && f.autoRecord && !savings.has(f.category))
     .filter((f) => f.cycle !== 'yearly' || f.month === Number(month.slice(5)))
@@ -228,7 +231,7 @@ const previewOutlook = (month, income, expense) => {
     incomeLeft,
     payDates: coming.map((x) => x.payDate),
     fixedLeft,
-    calendarError: false,
+    missing: null,
   };
 };
 

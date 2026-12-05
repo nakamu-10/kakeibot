@@ -37,3 +37,32 @@ export function monthOutlook(
     fixedLeft,
   };
 }
+
+/** 見込みから抜けているもの。salary：カレンダーが読めず給料がない。all：給料も仕送りもない */
+type Missing = 'salary' | 'all' | null;
+
+interface IncomingReport {
+  incoming: IncomingPay[];
+  errors: string[];
+  hasCalendar: boolean;
+}
+
+/**
+ * 今月に入る給料と仕送り。シフト収入を使っていなければ、カレンダーも祝日も読まない。
+ * 読めなくてもホームと固定費の見込みは出したいので、失敗したら予定なしで何が抜けたかを返す
+ */
+export async function loadIncoming(
+  usesShiftIncome: () => Promise<boolean>,
+  loadReport: () => Promise<IncomingReport>,
+): Promise<{ items: IncomingPay[]; missing: Missing }> {
+  try {
+    if (!(await usesShiftIncome())) return { items: [], missing: null };
+    const report = await loadReport();
+    // カレンダーをまだ貼っていないのは失敗ではないので、知らせない
+    const missing = report.hasCalendar && report.errors.length > 0 ? 'salary' : null;
+    return { items: report.incoming, missing };
+  } catch (e) {
+    console.error('outlook incoming failed', e instanceof Error ? e.message : e);
+    return { items: [], missing: 'all' };
+  }
+}

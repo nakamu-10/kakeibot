@@ -12,25 +12,16 @@ import { handleShiftApi } from './shift/api';
 import { hashWidgetKey, newWidgetKey } from './widget';
 import { budgetUse, monthFixed } from './budget';
 import { loadReport } from './shift/report';
-import { monthOutlook } from './outlook';
+import { loadIncoming, monthOutlook } from './outlook';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/**
- * 今月に入る給料と仕送り。シフト収入を使っていなければ、カレンダーも祝日も読まない。
- * 読めなくてもホームと固定費の見込みは出したいので、失敗したら予定なしとして calendarError を立てる
- */
-async function incomingThisMonth(env: Env, repo: Repo, userId: string, month: string) {
-  try {
-    const [jobs, allowances] = await Promise.all([repo.shiftJobs(userId), repo.allowances(userId)]);
-    if (!jobs.length && !allowances.length) return { items: [], calendarError: false };
-    const [y, m] = month.split('-').map(Number);
-    const report = await loadReport(env, repo, userId, y, m, Date.now());
-    return { items: report.incoming, calendarError: report.errors.length > 0 };
-  } catch (e) {
-    console.error('outlook incoming failed', e instanceof Error ? e.message : e);
-    return { items: [], calendarError: true };
-  }
+function incomingThisMonth(env: Env, repo: Repo, userId: string, month: string) {
+  const [y, m] = month.split('-').map(Number);
+  return loadIncoming(
+    () => repo.usesShiftIncome(userId),
+    () => loadReport(env, repo, userId, y, m, Date.now()),
+  );
 }
 
 /** LIFF画面から呼ばれるAPI（/api/...） */
@@ -107,11 +98,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
             ),
           })),
       },
-      // 月末の収支の見込み（ADR 0022）。calendarError なら、給料の予定が入っていない
+      // 月末の収支の見込み（ADR 0022）。missing は見込みから抜けているもの
       outlook: incoming
         ? {
             ...monthOutlook(summary.income, summary.expense, incoming.items, monthFixedCosts.all, todayJST()),
-            calendarError: incoming.calendarError,
+            missing: incoming.missing,
           }
         : null,
       categories: orderCategories(categories),
