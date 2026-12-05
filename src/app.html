@@ -146,6 +146,32 @@
         font-weight: 700;
       }
 
+      .month-row {
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+      }
+      .month-row .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+      }
+      .month-row:first-child {
+        border-top: none;
+      }
+      /* 金額が大きい月は1行に収まらないので、項目の切れ目で折り返す */
+      .month-row .meta {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: 12px;
+        margin-top: 2px;
+        font-size: 13px;
+        color: var(--sub);
+      }
+      .month-row .amount {
+        font-weight: 700;
+      }
+
       /* ---------- カテゴリと日付のボタン ---------- */
       .chips {
         display: flex;
@@ -452,7 +478,7 @@
         </section>
         <section class="card">
           <h2>月ごとの比較</h2>
-          <table id="trend-table"></table>
+          <div id="trend-list"></div>
         </section>
       </div>
 
@@ -934,18 +960,24 @@
           },
           options: { ...baseOpts(), plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } } },
         });
-        $('trend-table').innerHTML =
-          '<tr><th></th><th class="num">支出</th><th class="num">貯金</th><th class="num">収入</th><th class="num">収支</th></tr>' +
-          data.trend
-            .slice()
-            .reverse()
-            .map(
-              (
-                t,
-              ) => `<tr><td>${Number(t.month.slice(5))}月</td><td class="num">${yen(t.expense)}</td><td class="num">${yen(t.saving)}</td>
-      <td class="num">${yen(t.income)}</td><td class="num ${t.income - t.expense < 0 ? 'expense' : ''}">${yen(t.income - t.expense)}</td></tr>`,
-            )
-            .join('');
+        // スマホの幅に5列の金額は入らないので、1か月を1行にして収支だけを大きく出す
+        $('trend-list').innerHTML = data.trend
+          .slice()
+          .reverse()
+          .map((t) => {
+            const label = `${Number(t.month.slice(5))}月`;
+            if (!t.expense && !t.income && !t.saving) {
+              return `<div class="month-row"><div class="top"><span>${label}</span><span class="muted">記録なし</span></div></div>`;
+            }
+            const balance = t.income - t.expense;
+            const parts = [`支出 ${yen(t.expense)}`, `収入 ${yen(t.income)}`];
+            if (t.saving) parts.push(`貯金 ${yen(t.saving)}`);
+            return `<div class="month-row">
+          <div class="top"><span>${label}</span><span class="num amount ${balance < 0 ? 'expense' : ''}">${yen(balance)}</span></div>
+          <div class="meta">${parts.map((x) => `<span class="num">${x}</span>`).join('')}</div>
+        </div>`;
+          })
+          .join('');
 
         renderEntries();
         renderSettings();
