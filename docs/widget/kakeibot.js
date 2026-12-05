@@ -124,8 +124,10 @@ function addBar(stack, used, width) {
   bar.addSpacer(null);
 }
 
+// 中のウィジェットの高さ（約158pt）に4行を収めるため、最後の行の下には余白を置かない
 function addCategories(stack, categories, width) {
-  for (const c of categories) {
+  categories.forEach((c, i) => {
+    if (i > 0) stack.addSpacer(4);
     const row = stack.addStack();
     row.size = new Size(width, 0);
     addLine(row, c.name, Font.mediumSystemFont(12), INK);
@@ -133,8 +135,7 @@ function addCategories(stack, categories, width) {
     addLine(row, yen(c.remaining), Font.mediumSystemFont(12), c.remaining < 0 ? RED : INK);
     stack.addSpacer(2);
     addBar(stack, c.spent / c.budget, width);
-    stack.addSpacer(5);
-  }
+  });
 }
 
 function newWidget() {
