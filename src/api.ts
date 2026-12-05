@@ -43,6 +43,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       balances,
       balanceRemind,
       catBudgets,
+      widgetKey,
     ] = await Promise.all([
       repo.monthSummary(userId, month),
       repo.trend(userId, month, 6),
@@ -56,6 +57,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       repo.balances(userId),
       repo.balanceRemind(userId),
       repo.categoryBudgets(userId),
+      repo.hasWidgetKey(userId),
     ]);
     return json({
       ...summary,
@@ -67,6 +69,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       categories: orderCategories(categories),
       remind,
       balanceRemind,
+      widgetKey,
       payment: {
         defaultId: await repo.defaultPaymentAccountId(userId, accounts),
         choices: paymentAccounts(accounts).map((a) => ({ id: a.id, name: a.name })),

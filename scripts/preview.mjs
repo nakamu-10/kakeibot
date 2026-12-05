@@ -91,6 +91,7 @@ let categoryBudgets = [
   { categoryName: '交際費', amount: 3000 },
 ];
 let remind = false;
+let widgetKey = false;
 
 function summary(month) {
   const list = entries
@@ -130,6 +131,7 @@ function summary(month) {
     categoryBudgets,
     categories: orderCategories(categories),
     remind,
+    widgetKey,
     balanceRemind: true,
     payment: {
       defaultId: 5,
@@ -331,6 +333,9 @@ createServer(async (req, res) => {
     return json(res, { ok: true, category, amount });
   }
   if (p === '/api/balance-remind' || p === '/api/default-payment') return json(res, { ok: true });
+  if (p === '/api/widget-key' && req.method === 'POST')
+    return ((widgetKey = true), json(res, { key: 'preview-key-0123456789abcdefghijklmnopqrstuv' }));
+  if (p === '/api/widget-key' && req.method === 'DELETE') return ((widgetKey = false), json(res, { ok: true }));
   if (p === '/api/remind') return ((remind = b.on === true), json(res, { ok: true, remind }));
   if (p === '/api/entries' && req.method === 'POST') {
     entries.push({

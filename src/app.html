@@ -543,6 +543,20 @@
           </label>
         </section>
         <section class="card">
+          <h2>iPhone のウィジェット</h2>
+          <p class="muted" style="margin: 0 0 8px">
+            LINE を開かずに、ホーム画面で今月の予算の残りを見られます。ウィジェットに貼るキーをここで作ります。
+          </p>
+          <div id="widget-new" style="margin-bottom: 12px" hidden>
+            <p style="margin: 0 0 8px">キーは今だけ表示します。コピーしてウィジェットに貼ってください。</p>
+            <input id="widget-key" type="text" readonly />
+            <button class="btn soft wide" id="widget-copy" style="margin-top: 8px">キーをコピー</button>
+          </div>
+          <p class="muted" id="widget-status" style="margin: 0 0 8px"></p>
+          <button class="btn soft wide" id="widget-create">キーを作る</button>
+          <button class="btn danger wide" id="widget-delete" style="margin-top: 8px">キーを消す</button>
+        </section>
+        <section class="card">
           <h2>支出のカテゴリ</h2>
           <div id="cats-expense"></div>
         </section>
@@ -979,6 +993,7 @@
           })
           .join('');
         $('remind').checked = data.remind;
+        renderWidgetKey();
         for (const type of ['expense', 'income']) {
           $('cats-' + type).innerHTML = data.categories
             .filter((c) => c.type === type)
@@ -1684,6 +1699,49 @@
         await api('/balance-remind', { method: 'PUT', body: JSON.stringify({ on }) });
         data.balanceRemind = on;
         toast(on ? '月末に知らせます' : '知らせるのをやめました');
+      };
+
+      function renderWidgetKey() {
+        $('widget-status').textContent =
+          data.widgetKey && $('widget-new').hidden ? 'キーを作ってあります。なくしたら作り直してください。' : '';
+        $('widget-create').textContent = data.widgetKey ? 'キーを作り直す' : 'キーを作る';
+        $('widget-delete').style.display = data.widgetKey ? '' : 'none';
+        $('widget-delete').textContent = 'キーを消す';
+      }
+      // 作り直すと前のキーで読めなくなるので、2回押す
+      $('widget-create').onclick = async () => {
+        if (data.widgetKey && $('widget-create').textContent === 'キーを作り直す') {
+          $('widget-create').textContent = 'もう一度押すと作り直す（前のキーは使えなくなります）';
+          return;
+        }
+        const { key } = await api('/widget-key', { method: 'POST' });
+        data.widgetKey = true;
+        $('widget-key').value = key;
+        $('widget-new').hidden = false;
+        renderWidgetKey();
+        toast('キーを作りました');
+      };
+      $('widget-copy').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText($('widget-key').value);
+          toast('コピーしました');
+        } catch {
+          // LINE の中のブラウザではコピーできないことがある。選んでおけば長押しでコピーできる
+          $('widget-key').select();
+          toast('キーを長押ししてコピーしてください');
+        }
+      };
+      $('widget-delete').onclick = async () => {
+        if ($('widget-delete').textContent === 'キーを消す') {
+          $('widget-delete').textContent = 'もう一度押すと消す（ウィジェットは読めなくなります）';
+          return;
+        }
+        await api('/widget-key', { method: 'DELETE' });
+        data.widgetKey = false;
+        $('widget-key').value = '';
+        $('widget-new').hidden = true;
+        renderWidgetKey();
+        toast('キーを消しました');
       };
 
       $('remind').onchange = async () => {
