@@ -549,7 +549,7 @@
           </p>
           <div id="widget-new" style="margin-bottom: 12px" hidden>
             <p style="margin: 0 0 8px">キーは今だけ表示します。コピーしてウィジェットに貼ってください。</p>
-            <input id="widget-key" type="text" readonly />
+            <input id="widget-key" type="text" readonly aria-label="ウィジェットのキー" />
             <button class="btn soft wide" id="widget-copy" style="margin-top: 8px">キーをコピー</button>
           </div>
           <p class="muted" id="widget-status" style="margin: 0 0 8px"></p>
@@ -1707,14 +1707,35 @@
         $('widget-create').textContent = data.widgetKey ? 'キーを作り直す' : 'キーを作る';
         $('widget-delete').style.display = data.widgetKey ? '' : 'none';
         $('widget-delete').textContent = 'キーを消す';
+        delete $('widget-create').dataset.armed;
+        delete $('widget-delete').dataset.armed;
       }
-      // 作り直すと前のキーで読めなくなるので、2回押す
-      $('widget-create').onclick = async () => {
-        if (data.widgetKey && $('widget-create').textContent === 'キーを作り直す') {
-          $('widget-create').textContent = 'もう一度押すと作り直す（前のキーは使えなくなります）';
-          return;
+      // 作り直す・消すは前のキーで読めなくなるので2回押す。押したまま放っておいたら、5秒で元に戻す
+      let widgetArmTimer = null;
+      function armWidget(id, text) {
+        if ($(id).dataset.armed) return false;
+        renderWidgetKey();
+        $(id).dataset.armed = '1';
+        $(id).textContent = text;
+        clearTimeout(widgetArmTimer);
+        widgetArmTimer = setTimeout(renderWidgetKey, 5000);
+        return true;
+      }
+      // 続けて押すと2つ作られ、画面と DB でキーがずれるので、返事が来るまで押せなくする
+      async function widgetRequest(method) {
+        clearTimeout(widgetArmTimer);
+        $('widget-create').disabled = $('widget-delete').disabled = true;
+        try {
+          return await api('/widget-key', { method });
+        } finally {
+          $('widget-create').disabled = $('widget-delete').disabled = false;
+          renderWidgetKey();
         }
-        const { key } = await api('/widget-key', { method: 'POST' });
+      }
+      $('widget-create').onclick = async () => {
+        if (data.widgetKey && armWidget('widget-create', 'もう一度押すと作り直す（前のキーは使えなくなります）'))
+          return;
+        const { key } = await widgetRequest('POST');
         data.widgetKey = true;
         $('widget-key').value = key;
         $('widget-new').hidden = false;
@@ -1726,17 +1747,15 @@
           await navigator.clipboard.writeText($('widget-key').value);
           toast('コピーしました');
         } catch {
-          // LINE の中のブラウザではコピーできないことがある。選んでおけば長押しでコピーできる
-          $('widget-key').select();
+          // LINE の中のブラウザではコピーできないことがある。iOS の readonly の欄は select() では選べない
+          $('widget-key').focus();
+          $('widget-key').setSelectionRange(0, $('widget-key').value.length);
           toast('キーを長押ししてコピーしてください');
         }
       };
       $('widget-delete').onclick = async () => {
-        if ($('widget-delete').textContent === 'キーを消す') {
-          $('widget-delete').textContent = 'もう一度押すと消す（ウィジェットは読めなくなります）';
-          return;
-        }
-        await api('/widget-key', { method: 'DELETE' });
+        if (armWidget('widget-delete', 'もう一度押すと消す（ウィジェットは読めなくなります）')) return;
+        await widgetRequest('DELETE');
         data.widgetKey = false;
         $('widget-key').value = '';
         $('widget-new').hidden = true;
