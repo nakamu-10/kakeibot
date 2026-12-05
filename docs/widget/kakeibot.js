@@ -37,16 +37,18 @@ async function load() {
   const req = new Request(API_URL);
   req.headers = { Authorization: 'Bearer ' + Keychain.get(KEY_NAME) };
   req.timeoutInterval = 15;
+  let body;
   try {
-    const data = await req.loadJSON();
-    if (req.response.statusCode === 401) {
-      return { message: 'キーが使えません。家計簿っとの設定で作り直して、貼り直してください。' };
-    }
-    if (req.response.statusCode !== 200) return { message: '読み込めませんでした。しばらくして開き直してください。' };
-    return { data };
+    body = await req.loadString();
   } catch {
     return { message: '読み込めませんでした。電波のよいところで開き直してください。' };
   }
+  // エラーのときは JSON でない本文が返ることがあるので、状態を見てから読む
+  if (req.response.statusCode === 401) {
+    return { message: 'キーが使えません。家計簿っとの設定で作り直して、貼り直してください。' };
+  }
+  if (req.response.statusCode !== 200) return { message: '読み込めませんでした。しばらくして開き直してください。' };
+  return { data: JSON.parse(body) };
 }
 
 function addLine(widget, text, font, textColor) {
