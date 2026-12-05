@@ -134,6 +134,13 @@ describe('widgetData', () => {
       spent: 70000,
       remaining: -10000,
     });
+    // 払う日がまだの固定費も、支出に足して返す（残りは「予算 − 支出 − これから払う固定費」）
+    expect(widgetData('2026-12-05', 0, [], cats, 60000, [], [{ ...rent, day: 25 }]).total).toEqual({
+      name: '全体',
+      budget: 60000,
+      spent: 70000,
+      remaining: -10000,
+    });
   });
 
   it('0円の予算のカテゴリは出さない', () => {
