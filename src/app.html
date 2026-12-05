@@ -886,7 +886,7 @@
           options: baseOpts({ x: { ticks: { maxTicksLimit: 8 } } }),
         });
 
-        // 支出に占める割合：上に1本の帯、下にカテゴリごとの割合と金額
+        // 上の1本の帯で支出に占める割合を見せ、下にカテゴリごとの金額と棒を並べる
         const total = data.expense || 1;
         const pct = (v) => Math.round((v / total) * 100);
         const catBudgets = data.categoryBudgets || [];
@@ -908,7 +908,7 @@
                   : `<div class="meter"><div style="width:${pct(g.total)}%;background:${color(i)}"></div></div>`;
                 return `<div class="cat-row">
           <div class="top"><span><span class="dot" style="background:${color(i)}"></span>${esc(g.name)}</span>
-            <span class="share num">${pct(g.total)}%</span><span class="num">${yen(g.total)}</span></div>
+            <span class="num">${yen(g.total)}</span></div>
           ${meter}
           ${budgetHtml}
           ${g.children.map((c) => `<div class="child"><span>${esc(c.name)}</span><span class="num">${yen(c.amount)}</span></div>`).join('')}
