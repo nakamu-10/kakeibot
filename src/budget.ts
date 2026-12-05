@@ -14,10 +14,11 @@ type Spending = Pick<Entry, 'type' | 'category' | 'amount'>;
 export function budgetLine(spent: number, budget: number, name = '', fixed = 0): string {
   const prefix = name ? `${name}の` : '';
   const scope = fixed ? '固定費を除いて' : '';
-  if (budget <= 0 && fixed) {
-    return spent > budget
-      ? `${prefix}予算を ${yen(spent - budget)} 超えています（固定費だけで予算に届いています）`
-      : `${prefix}予算は固定費だけで使い切っています`;
+  // 0 で割ると「Infinity% 使用」になる
+  if (budget <= 0) {
+    const reason = fixed ? '（固定費だけで予算に届いています）' : '';
+    if (spent > budget) return `${prefix}予算を ${yen(spent - budget)} 超えています${reason}`;
+    return fixed ? `${prefix}予算は固定費だけで使い切っています` : `${prefix}予算を使い切っています`;
   }
   if (spent > budget) {
     // 切り捨てると ¥1 超えただけでも「100% 使用」になり、超えたように見えない
@@ -81,6 +82,9 @@ interface BudgetInput {
   /** 先月の分を記録したときは、もう使い方を変えられないので警告しない */
   warn: boolean;
 }
+
+/** 「予算 食費 なし」「予算 食費 00」のように、カテゴリの予算を消す金額か */
+export const clearsBudget = (amount: string) => amount === 'なし' || Number(amount) === 0;
 
 /**
  * 予算の残りの行と、8割などの警告。固定費は予算から先に引く。まだ払っていない分も引いておく。

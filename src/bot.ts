@@ -1,7 +1,7 @@
 import type { Category, Env, Entry } from './types';
 import { Repo } from './db';
 import { extractDate, parseAmountOnly, parseLines, parseWithPayment } from './parse';
-import { budgetReport, monthFixed, spendingDelta } from './budget';
+import { budgetReport, clearsBudget, monthFixed, spendingDelta } from './budget';
 import { categoryTreeText, childrenOf, groupByParent, parentName } from './category';
 import { ReceiptUnavailableError, readReceipt } from './receipt';
 import {
@@ -163,7 +163,7 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
         }
         return reply(env, replyToken, [text(`支出カテゴリ「${catName}」が見つかりません。`)]);
       }
-      if (amountStr === 'なし' || amountStr === '0') {
+      if (clearsBudget(amountStr)) {
         await repo.deleteCategoryBudget(userId, catName);
         return reply(env, replyToken, [text(`${catName}の予算を解除しました。`)]);
       }

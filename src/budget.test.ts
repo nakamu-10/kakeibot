@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetAlert, budgetLine, budgetReport, monthFixed, spendingDelta } from './budget';
+import { budgetAlert, budgetLine, budgetReport, clearsBudget, monthFixed, spendingDelta } from './budget';
 
 describe('budgetLine', () => {
   it('カテゴリの残りと使った割合を出す', () => {
@@ -315,6 +315,13 @@ describe('budgetReport', () => {
     expect(r.line).toBe('予算は固定費だけで使い切っています');
   });
 
+  it('固定費のない 0 円の予算でも、割合を Infinity や NaN にしない', () => {
+    expect(budgetLine(800, 0, '食費')).toBe('食費の予算を ¥800 超えています');
+    expect(budgetLine(0, 0)).toBe('予算を使い切っています');
+    const r = budgetReport({ spent: 0, added: 0, budget: 0, today, name: '食費', warn: true });
+    expect(r).toEqual({ line: null, alert: null });
+  });
+
   it('記録を消した固定費があっても、使った額を負にしない', () => {
     const r = budgetReport({
       spent: 1000,
@@ -331,5 +338,18 @@ describe('budgetReport', () => {
     const r = budgetReport({ spent: 31000, added: 5000, budget: 30000, today, name: '食費', warn: false });
     expect(r.alert).toBeNull();
     expect(r.line).toContain('超えています');
+  });
+});
+
+describe('clearsBudget', () => {
+  it('「なし」と、0 を何桁で書いても予算を消す', () => {
+    expect(clearsBudget('なし')).toBe(true);
+    expect(clearsBudget('0')).toBe(true);
+    expect(clearsBudget('000')).toBe(true);
+  });
+
+  it('0 より大きい額は消さない', () => {
+    expect(clearsBudget('30000')).toBe(false);
+    expect(clearsBudget('0100')).toBe(false);
   });
 });
