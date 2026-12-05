@@ -1,7 +1,7 @@
 import type { Category, Env, Entry } from './types';
 import { Repo } from './db';
 import { extractDate, parseAmountOnly, parseLines, parseWithPayment } from './parse';
-import { budgetAlert, budgetLine, spendingDelta } from './budget';
+import { budgetReport, monthFixed, spendingDelta } from './budget';
 import { categoryTreeText, childrenOf, groupByParent, parentName } from './category';
 import { ReceiptUnavailableError, readReceipt } from './receipt';
 import {
@@ -338,10 +338,11 @@ async function recordLines(
   const months = [...new Set(entries.map((e) => monthOf(e.date)))];
   const month = months.length === 1 ? months[0] : monthOf(today);
   const isThisMonth = month === monthOf(today);
-  const [s, budget, catBudgets] = await Promise.all([
+  const [s, budget, catBudgets, fixedCosts] = await Promise.all([
     repo.monthSummary(userId, month),
     repo.budget(userId),
     repo.categoryBudgets(userId),
+    repo.fixedCosts(userId),
   ]);
 
   const lines = [
@@ -358,15 +359,26 @@ async function recordLines(
       cats,
     );
     const groups = groupByParent(s.byCategory, cats);
-    for (const cb of catBudgets.filter((b) => added.byGroup.has(b.categoryName))) {
-      const spent = groups.find((g) => g.name === cb.categoryName)?.total ?? 0;
-      const before = spent - (added.byGroup.get(cb.categoryName) ?? 0);
-      lines.push(budgetLine(spent, cb.amount, cb.categoryName));
-      alerts.push(budgetAlert(before, spent, cb.amount, today, cb.categoryName));
-    }
+    const fixed = monthFixed(fixedCosts, month, today, cats);
+    const reports = catBudgets
+      .filter((b) => added.byGroup.has(b.categoryName))
+      .map((cb) =>
+        budgetReport({
+          spent: groups.find((g) => g.name === cb.categoryName)?.total ?? 0,
+          added: added.byGroup.get(cb.categoryName) ?? 0,
+          budget: cb.amount,
+          fixed: fixed.byGroup.get(cb.categoryName),
+          today,
+          name: cb.categoryName,
+          warn: true,
+        }),
+      );
     if (budget) {
-      lines.push(budgetLine(s.expense, budget));
-      alerts.push(budgetAlert(s.expense - added.total, s.expense, budget, today));
+      reports.push(budgetReport({ spent: s.expense, added: added.total, budget, fixed: fixed.all, today, warn: true }));
+    }
+    for (const r of reports) {
+      if (r.line) lines.push(r.line);
+      alerts.push(r.alert);
     }
   }
   await reply(
@@ -400,12 +412,13 @@ async function replyRecorded(
   const month = monthOf(e.date);
   const today = todayJST();
   const isThisMonth = month === monthOf(today);
-  const [s, budget, cats, catBudgets, pay] = await Promise.all([
+  const [s, budget, cats, catBudgets, pay, fixedCosts] = await Promise.all([
     repo.monthSummary(userId, month),
     repo.budget(userId),
     repo.categories(userId),
     repo.categoryBudgets(userId),
     repo.paymentContext(userId),
+    repo.fixedCosts(userId),
   ]);
   const label = isThisMonth ? '今月' : `${Number(month.slice(5))}月`;
   // 「日用品 500」のように子を持つ親に記録したら、子を選べるようにする（選ばなければ親のまま）
@@ -426,17 +439,32 @@ async function replyRecorded(
     const catBudget = catBudgets.find((cb) => cb.categoryName === groupName);
     // 子カテゴリの記録か、子を持つ親への記録なら、親の合計も出す
     if (group?.children.length) lines.push(`${label}の${groupName}（合計） ${yen(group.total)}`);
-    const groupSpent = group?.total ?? 0;
-    if (catBudget) lines.push(budgetLine(groupSpent, catBudget.amount, groupName));
-    lines.push(`${label}の支出 ${yen(s.expense)}`);
-    if (budget) lines.push(budgetLine(s.expense, budget));
-    // 先月の分を記録したときは、もう使い方を変えられないので警告しない
     const added = spendingDelta([e], previous ? [previous] : [], cats);
-    if (isThisMonth && catBudget) {
-      const before = groupSpent - (added.byGroup.get(groupName) ?? 0);
-      alerts.push(budgetAlert(before, groupSpent, catBudget.amount, today, groupName));
+    const fixed = monthFixed(fixedCosts, month, today, cats);
+    const reports = [];
+    if (catBudget) {
+      reports.push(
+        budgetReport({
+          spent: group?.total ?? 0,
+          added: added.byGroup.get(groupName) ?? 0,
+          budget: catBudget.amount,
+          fixed: fixed.byGroup.get(groupName),
+          today,
+          name: groupName,
+          warn: isThisMonth,
+        }),
+      );
     }
-    if (isThisMonth && budget) alerts.push(budgetAlert(s.expense - added.total, s.expense, budget, today));
+    reports.push({ line: `${label}の支出 ${yen(s.expense)}`, alert: null });
+    if (budget) {
+      reports.push(
+        budgetReport({ spent: s.expense, added: added.total, budget, fixed: fixed.all, today, warn: isThisMonth }),
+      );
+    }
+    for (const r of reports) {
+      if (r.line) lines.push(r.line);
+      alerts.push(r.alert);
+    }
   } else {
     lines.push('', `${label}の収入 ${yen(s.income)}`);
   }
@@ -462,11 +490,12 @@ function withAlerts(lines: string[], alerts: (string | null)[], quickReplies: Li
 
 async function replySummary(ctx: Ctx, month: string): Promise<void> {
   const { env, repo, userId, replyToken } = ctx;
-  const [s, budget, cats, catBudgets] = await Promise.all([
+  const [s, budget, cats, catBudgets, fixedCosts] = await Promise.all([
     repo.monthSummary(userId, month),
     repo.budget(userId),
     repo.categories(userId),
     repo.categoryBudgets(userId),
+    repo.fixedCosts(userId),
   ]);
   const [y, m] = month.split('-');
   const lines = [
@@ -477,7 +506,11 @@ async function replySummary(ctx: Ctx, month: string): Promise<void> {
     `収支 ${yen(s.income - s.expense)}`,
   ];
   if (s.saving) lines.push(`（うち貯金・投資に ${yen(s.saving)}）`);
-  if (budget) lines.push(budgetLine(s.expense, budget));
+  if (budget) {
+    const fixed = monthFixed(fixedCosts, month, todayJST(), cats).all;
+    const { line } = budgetReport({ spent: s.expense, added: 0, budget, fixed, today: todayJST(), warn: false });
+    if (line) lines.push(line);
+  }
   const groups = groupByParent(s.byCategory, cats);
   if (groups.length) {
     lines.push('', '― カテゴリ別 ―');

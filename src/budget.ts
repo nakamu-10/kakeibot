@@ -1,4 +1,5 @@
 import type { Category, Entry } from './types';
+import type { FixedCost } from './fixed';
 import { parentName, savingNames } from './category';
 import { daysInMonth, yen } from './util';
 
@@ -6,17 +7,90 @@ const WARN_RATIOS = [1, 0.9, 0.8];
 
 type Spending = Pick<Entry, 'type' | 'category' | 'amount'>;
 
-/** 「食費の予算残り ¥12,000（60% 使用）」。name を省くと全体の予算 */
-export function budgetLine(spent: number, budget: number, name = ''): string {
+/**
+ * 「食費の予算残り ¥12,000（60% 使用）」。name を省くと全体の予算。
+ * fixed があるときは、spent と budget に固定費を除いた額を渡す
+ */
+export function budgetLine(spent: number, budget: number, name = '', fixed = 0): string {
   const prefix = name ? `${name}の` : '';
+  const scope = fixed ? '固定費を除いて' : '';
   if (spent > budget) {
     // 切り捨てると ¥1 超えただけでも「100% 使用」になり、超えたように見えない
     const over = Math.ceil((spent * 100) / budget);
-    return `${prefix}予算を ${yen(spent - budget)} 超えています（${over}% 使用）`;
+    return `${prefix}予算を ${yen(spent - budget)} 超えています（${scope}${over}% 使用）`;
   }
   // 四捨五入だと 79.6% が「80%」と出て、まだ8割に届いていないのに届いたように見える
   const percent = Math.floor((spent * 100) / budget);
-  return `${prefix}予算残り ${yen(budget - spent)}（${percent}% 使用）`;
+  return `${prefix}予算残り ${yen(budget - spent)}（${scope}${percent}% 使用）`;
+}
+
+export interface MonthFixed {
+  total: number;
+  paid: number;
+}
+
+const NO_FIXED: MonthFixed = { total: 0, paid: 0 };
+
+/**
+ * その月に払う固定費を、全体と親カテゴリごとに足す（ADR 0021）。
+ * 払う日が今日までのものは記録されたとみなす。自動の記録は朝8時なので、今日の分を「まだ」にすると
+ * 記録のあと夜まで二重に引いてしまう。貯金・投資のカテゴリのものは支出ではないので数えない
+ */
+export function monthFixed(
+  list: Pick<FixedCost, 'amount' | 'category' | 'cycle' | 'day' | 'month' | 'active'>[],
+  month: string,
+  today: string,
+  cats: Pick<Category, 'id' | 'name' | 'type' | 'parentId' | 'saving'>[],
+): { all: MonthFixed; byGroup: Map<string, MonthFixed> } {
+  const saving = savingNames(cats);
+  const all = { ...NO_FIXED };
+  const byGroup = new Map<string, MonthFixed>();
+  for (const f of list) {
+    if (!f.active || saving.has(f.category)) continue;
+    if (f.cycle === 'yearly' && f.month !== Number(month.slice(5, 7))) continue;
+    const payDate = `${month}-${String(Math.min(f.day, daysInMonth(month))).padStart(2, '0')}`;
+    const paid = payDate <= today ? f.amount : 0;
+    const group = parentName(cats, f.category) ?? f.category;
+    const g = byGroup.get(group) ?? { ...NO_FIXED };
+    g.total += f.amount;
+    g.paid += paid;
+    byGroup.set(group, g);
+    all.total += f.amount;
+    all.paid += paid;
+  }
+  return { all, byGroup };
+}
+
+interface BudgetInput {
+  /** 固定費も含めた、その月の支出 */
+  spent: number;
+  /** この記録で増えた支出 */
+  added: number;
+  budget: number;
+  fixed?: MonthFixed;
+  today: string;
+  /** 省くと全体の予算 */
+  name?: string;
+  /** 先月の分を記録したときは、もう使い方を変えられないので警告しない */
+  warn: boolean;
+}
+
+/**
+ * 予算の残りの行と、8割などの警告。固定費は予算から先に引く。まだ払っていない分も引いておく。
+ * 固定費だけで予算に届くもの（家賃だけの「住居」など）は、残りを見ても使い方を変えられないので出さない
+ */
+export function budgetReport(input: BudgetInput): { line: string | null; alert: string | null } {
+  const { spent, added, today, name = '', warn } = input;
+  const fixed = input.fixed ?? NO_FIXED;
+  const budget = input.budget - fixed.total;
+  if (budget <= 0) return { line: null, alert: null };
+  // 固定費を手で記録し忘れていると、払ったはずの額が支出に入っておらず、負になる
+  const after = Math.max(0, spent - fixed.paid);
+  const before = Math.max(0, spent - added - fixed.paid);
+  return {
+    line: budgetLine(after, budget, name, fixed.total),
+    alert: warn ? budgetAlert(before, after, budget, today, name, fixed.total) : null,
+  };
 }
 
 /**
@@ -46,9 +120,16 @@ export function spendingDelta(
  * 8割・9割・10割をこの記録でまたいだときの警告。超えたあとは、支出が増えるたびに出す。
  * name を省くと全体の予算。today は月末までの日数を出すのに使う
  */
-export function budgetAlert(before: number, after: number, budget: number, today: string, name = ''): string | null {
+export function budgetAlert(
+  before: number,
+  after: number,
+  budget: number,
+  today: string,
+  name = '',
+  fixed = 0,
+): string | null {
   if (after <= before) return null;
-  const subject = name || '今月の支出';
+  const subject = (name || '今月の支出') + (fixed ? '（固定費を除く）' : '');
   if (after > budget) return `${subject}が予算を超えています。超えた額は ${yen(after - budget)} です。`;
   const crossed = WARN_RATIOS.find((r) => before < budget * r && budget * r <= after);
   if (!crossed) return null;
