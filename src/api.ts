@@ -11,8 +11,18 @@ import { groupByParent, orderCategories, parentError, parentName } from './categ
 import { handleShiftApi } from './shift/api';
 import { hashWidgetKey, newWidgetKey } from './widget';
 import { budgetUse, monthFixed } from './budget';
+import { loadReport } from './shift/report';
+import { loadIncoming, monthOutlook } from './outlook';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+function incomingThisMonth(env: Env, repo: Repo, userId: string, month: string) {
+  const [y, m] = month.split('-').map(Number);
+  return loadIncoming(
+    () => repo.usesShiftIncome(userId),
+    () => loadReport(env, repo, userId, y, m, Date.now()),
+  );
+}
 
 /** LIFF画面から呼ばれるAPI（/api/...） */
 export async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
@@ -31,6 +41,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   if (method === 'GET' && path === '/summary') {
     const q = url.searchParams.get('month') ?? '';
     const month = /^\d{4}-\d{2}$/.test(q) ? q : monthOf(todayJST());
+    // 見込みは今月だけ。カレンダーを読むのに時間がかかるので、ほかの読み込みと並べて始める
+    const report = month === monthOf(todayJST()) ? incomingThisMonth(env, repo, userId, month) : null;
     const [
       summary,
       trend,
@@ -62,6 +74,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ]);
     const groups = groupByParent(summary.byCategory, categories);
     const monthFixedCosts = monthFixed(fixed, month, todayJST(), categories);
+    const incoming = await report;
     return json({
       ...summary,
       // 親でまとめたカテゴリ別（画面で同じ計算を持たないように、ここで作る）
@@ -85,6 +98,13 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
             ),
           })),
       },
+      // 月末の収支の見込み（ADR 0022）。missing は見込みから抜けているもの
+      outlook: incoming
+        ? {
+            ...monthOutlook(summary.income, summary.expense, incoming.items, monthFixedCosts.all, todayJST()),
+            missing: incoming.missing,
+          }
+        : null,
       categories: orderCategories(categories),
       remind,
       balanceRemind,

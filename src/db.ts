@@ -900,6 +900,17 @@ export class Repo {
     return r.results.map((x) => x.user_id);
   }
 
+  /** バイト先か仕送りを登録しているか */
+  async usesShiftIncome(userId: string): Promise<boolean> {
+    const r = await this.db
+      .prepare(
+        'SELECT EXISTS (SELECT 1 FROM shift_jobs WHERE user_id = ?1 UNION ALL SELECT 1 FROM allowances WHERE user_id = ?1) AS yes',
+      )
+      .bind(userId)
+      .first<{ yes: number }>();
+    return r?.yes === 1;
+  }
+
   async allowances(userId: string): Promise<Allowance[]> {
     const r = await this.db
       .prepare('SELECT id, name, amount, day FROM allowances WHERE user_id = ? ORDER BY sort, id')

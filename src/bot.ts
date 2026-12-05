@@ -19,7 +19,7 @@ import {
 } from './line';
 import { loadReport } from './shift/report';
 import { incomingText } from './shift/text';
-import { monthOf, normalize, shiftMonth, todayJST, yen } from './util';
+import { monthOf, normalize, shiftMonth, signedYen, todayJST, yen } from './util';
 import { choosePayment, paymentNote, type PaymentContext } from './payment';
 
 interface LineEvent {
@@ -503,7 +503,7 @@ async function replySummary(ctx: Ctx, month: string): Promise<void> {
     '',
     `支出 ${yen(s.expense)}`,
     `収入 ${yen(s.income)}`,
-    `収支 ${yen(s.income - s.expense)}`,
+    `収支 ${signedYen(s.income - s.expense)}`,
   ];
   if (s.saving) lines.push(`（うち貯金・投資に ${yen(s.saving)}）`);
   if (budget) {
