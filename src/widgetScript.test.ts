@@ -117,7 +117,7 @@ describe('Scriptable のウィジェット', () => {
     expect(texts(run)).toEqual([
       '12月の残り・あと27日',
       '¥22,500',
-      '予算 ¥50,000',
+      expect.stringMatching(/^予算 ¥50,000・\d{1,2}:\d{2} 時点$/),
       '食費 ¥12,000',
       '娯楽 -¥1,500',
       '交通費 ¥5,000',
@@ -134,6 +134,11 @@ describe('Scriptable のウィジェット', () => {
     ];
     const run = await runWidget({ key: 'k', body: JSON.stringify({ ...OK, total: null, categories }) });
     expect(texts(run)).toHaveLength(6);
+  });
+
+  it('全体の予算がなければ、読んだ時刻を見出しに添える', async () => {
+    const run = await runWidget({ key: 'k', body: JSON.stringify({ ...OK, total: null }) });
+    expect(texts(run)[0]).toMatch(/^12月の残り・あと27日・\d{1,2}:\d{2} 時点$/);
   });
 
   it('予算がなければ、決めると出ることを知らせる', async () => {

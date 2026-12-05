@@ -13,6 +13,9 @@ const SUB = color('#6b7280', '#9ca3af');
 const GREEN = color('#06b860', '#30d158');
 const RED = color('#e5484d', '#ff6b6b');
 
+// 読み直す時刻は iOS が決めて遅れることがあるので、いつの数字かを添える
+const readAt = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} 時点`;
+
 const yen = (n) => (n < 0 ? '-¥' : '¥') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 async function askKey() {
@@ -82,13 +85,15 @@ function render({ data, message }) {
   }
 
   const month = Number(data.month.slice(5, 7));
-  addLine(widget, `${month}月の残り・あと${data.daysLeft}日`, Font.semiboldSystemFont(12), SUB);
+  const at = readAt(new Date());
+  const header = `${month}月の残り・あと${data.daysLeft}日`;
+  addLine(widget, data.total ? header : `${header}・${at}`, Font.semiboldSystemFont(12), SUB);
   widget.addSpacer(4);
 
   if (data.total) {
     const left = data.total.remaining;
     addLine(widget, yen(left), Font.boldRoundedSystemFont(26), left < 0 ? RED : GREEN);
-    addLine(widget, `予算 ${yen(data.total.budget)}`, Font.systemFont(11), SUB);
+    addLine(widget, `予算 ${yen(data.total.budget)}・${at}`, Font.systemFont(11), SUB);
   }
   if (!data.total && !data.categories.length) {
     const t = widget.addText('予算を決めると、ここに残りが出ます。');
