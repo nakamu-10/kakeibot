@@ -181,6 +181,11 @@ export class Repo {
       .run();
   }
 
+  async hasWidgetKey(userId: string): Promise<boolean> {
+    const r = await this.db.prepare('SELECT 1 FROM widget_keys WHERE user_id = ?').bind(userId).first();
+    return r !== null;
+  }
+
   async deleteWidgetKey(userId: string): Promise<void> {
     await this.db.prepare('DELETE FROM widget_keys WHERE user_id = ?').bind(userId).run();
   }
