@@ -13,6 +13,9 @@ const SUB = color('#6b7280', '#9ca3af');
 const GREEN = color('#06b860', '#30d158');
 const RED = color('#e5484d', '#ff6b6b');
 
+// 読み直す時刻は iOS が決めて遅れることがあるので、いつの数字かを添える
+const readAt = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} 時点`;
+
 const yen = (n) => (n < 0 ? '-¥' : '¥') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 async function askKey() {
@@ -65,49 +68,170 @@ function addLine(widget, text, font, textColor) {
   return t;
 }
 
-function render({ data, message }) {
+// 描いた絵はダークモードで色が変わらないので、リングはどちらの背景でも見える色で描く
+const RING_TRACK = new Color('#8e8e93', 0.35);
+const RING_GREEN = new Color('#22b35e');
+const RING_RED = new Color('#ef4444');
+const TRACK = color('#e8eaed', '#3a3a3c');
+const BAR_WIDTH = 168;
+// 4.7 インチの iPhone SE の中のウィジェットは、余白を除くと約289pt しかない
+const BAR_WIDTH_WIDE = 260;
+
+/** 残りの割合のリング。Path に弧がないので、短い線をつないで描く */
+function ringImage(ratio, over) {
+  const size = 64;
+  const line = 8;
+  const ctx = new DrawContext();
+  ctx.size = new Size(size, size);
+  ctx.opaque = false;
+  ctx.respectScreenScale = true;
+  const r = (size - line) / 2;
+  const arc = (from, to) => {
+    const points = [];
+    const steps = Math.max(2, Math.ceil((to - from) * 60));
+    for (let i = 0; i <= steps; i++) {
+      const a = 2 * Math.PI * (from + ((to - from) * i) / steps) - Math.PI / 2;
+      points.push(new Point(size / 2 + r * Math.cos(a), size / 2 + r * Math.sin(a)));
+    }
+    const path = new Path();
+    path.addLines(points);
+    return path;
+  };
+  ctx.setLineWidth(line);
+  ctx.setStrokeColor(RING_TRACK);
+  ctx.addPath(arc(0, 1));
+  ctx.strokePath();
+  if (over || ratio > 0) {
+    ctx.setStrokeColor(over ? RING_RED : RING_GREEN);
+    ctx.addPath(arc(0, over ? 1 : ratio));
+    ctx.strokePath();
+  }
+  return ctx.getImage();
+}
+
+/** 使った割合の棒。中身の幅が 0 だと幅を自動で決めてしまうので、使っていなければ足さない */
+function addBar(stack, used, width) {
+  const bar = stack.addStack();
+  bar.size = new Size(width, 5);
+  bar.cornerRadius = 2.5;
+  bar.backgroundColor = TRACK;
+  const filled = Math.round(width * Math.min(1, used));
+  if (filled >= 1) {
+    const fill = bar.addStack();
+    fill.size = new Size(filled, 5);
+    fill.cornerRadius = 2.5;
+    fill.backgroundColor = used > 1 ? RED : GREEN;
+  }
+  bar.addSpacer(null);
+}
+
+// 中のウィジェットの高さ（約158pt）に4行を収めるため、最後の行の下には余白を置かない
+function addCategories(stack, categories, width) {
+  categories.forEach((c, i) => {
+    if (i > 0) stack.addSpacer(4);
+    const row = stack.addStack();
+    row.size = new Size(width, 0);
+    addLine(row, c.name, Font.mediumSystemFont(12), INK);
+    row.addSpacer(null);
+    addLine(row, yen(c.remaining), Font.mediumSystemFont(12), c.remaining < 0 ? RED : INK);
+    stack.addSpacer(2);
+    addBar(stack, c.spent / c.budget, width);
+  });
+}
+
+function newWidget() {
   const widget = new ListWidget();
   widget.backgroundColor = BG;
   widget.url = APP_URL;
   // iOS が決める間隔より早くはならないが、30分ほどで読み直すよう頼む
   widget.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
+  return widget;
+}
 
-  if (!data) {
-    addLine(widget, '予算の残り', Font.semiboldSystemFont(13), SUB);
-    widget.addSpacer(6);
-    const t = widget.addText(message);
-    t.font = Font.systemFont(13);
-    t.textColor = INK;
-    return widget;
-  }
+function renderMessage(message) {
+  const widget = newWidget();
+  addLine(widget, '予算の残り', Font.semiboldSystemFont(13), SUB);
+  widget.addSpacer(6);
+  const t = widget.addText(message);
+  t.font = Font.systemFont(13);
+  t.textColor = INK;
+  return widget;
+}
 
-  const month = Number(data.month.slice(5, 7));
-  addLine(widget, `${month}月の残り・あと${data.daysLeft}日`, Font.semiboldSystemFont(12), SUB);
+function header(data) {
+  return `${Number(data.month.slice(5, 7))}月の残り・あと${data.daysLeft}日`;
+}
+
+function renderSmall(data) {
+  const widget = newWidget();
+  const at = readAt(new Date());
+  addLine(widget, data.total ? header(data) : `${header(data)}・${at}`, Font.semiboldSystemFont(12), SUB);
   widget.addSpacer(4);
-
   if (data.total) {
     const left = data.total.remaining;
     addLine(widget, yen(left), Font.boldRoundedSystemFont(26), left < 0 ? RED : GREEN);
-    addLine(widget, `予算 ${yen(data.total.budget)}`, Font.systemFont(11), SUB);
+    addLine(widget, `予算 ${yen(data.total.budget)}・${at}`, Font.systemFont(11), SUB);
   }
-  if (!data.total && !data.categories.length) {
-    const t = widget.addText('予算を決めると、ここに残りが出ます。');
-    t.font = Font.systemFont(13);
-    t.textColor = INK;
-    return widget;
-  }
-
   widget.addSpacer(null);
-  // 中のウィジェットは小と同じ高さなので、行の数は大きさで変えない
-  const rows = data.total ? 3 : 5;
-  for (const c of data.categories.slice(0, rows)) {
+  // 全体の額を出すと、小さいウィジェットにはカテゴリが3行しか入らない
+  for (const c of data.categories.slice(0, data.total ? 3 : 5)) {
     addLine(widget, `${c.name} ${yen(c.remaining)}`, Font.mediumSystemFont(13), c.remaining < 0 ? RED : INK);
   }
   return widget;
 }
 
+/** リングの中の割合。少しでも残っていれば 0% と出さず、返金で予算より多く残っても 100% までにする */
+function ringLabel(remaining, budget) {
+  if (remaining < 0) return '超過';
+  if (remaining === 0) return '0%';
+  return `${Math.min(100, Math.max(1, Math.floor((remaining * 100) / budget)))}%`;
+}
+
+/** 中・大・iPad の特大：左に全体の残りのリング、右にカテゴリの使った割合の棒 */
+function renderWide(data, rows) {
+  const widget = newWidget();
+  // 中身は幅いっぱいにならないので、左右の空きが同じになるよう真ん中に置く
+  const outer = widget.addStack();
+  outer.addSpacer(null);
+  const content = outer.addStack();
+  content.layoutVertically();
+  outer.addSpacer(null);
+  addLine(content, `${header(data)}・${readAt(new Date())}`, Font.semiboldSystemFont(12), SUB);
+  content.addSpacer(8);
+  const body = content.addStack();
+  body.topAlignContent();
+  if (data.total) {
+    const { remaining, budget } = data.total;
+    const left = body.addStack();
+    left.layoutVertically();
+    const ring = left.addStack();
+    ring.size = new Size(64, 64);
+    ring.backgroundImage = ringImage(Math.min(1, Math.max(0, remaining / budget)), remaining < 0);
+    ring.centerAlignContent();
+    addLine(ring, ringLabel(remaining, budget), Font.boldRoundedSystemFont(14), INK);
+    left.addSpacer(4);
+    addLine(left, yen(remaining), Font.boldRoundedSystemFont(16), remaining < 0 ? RED : GREEN);
+    addLine(left, `予算 ${yen(budget)}`, Font.systemFont(10), SUB);
+    body.addSpacer(24);
+  }
+  const right = body.addStack();
+  right.layoutVertically();
+  addCategories(right, data.categories.slice(0, rows), data.total ? BAR_WIDTH : BAR_WIDTH_WIDE);
+  return widget;
+}
+
+function render({ data, message }, family) {
+  if (!data) return renderMessage(message);
+  if (!data.total && !data.categories.length) return renderMessage('予算を決めると、ここに残りが出ます。');
+  if (family === 'medium') return renderWide(data, 4);
+  if (family === 'large' || family === 'extraLarge') return renderWide(data, 8);
+  return renderSmall(data);
+}
+
 if (config.runsInApp) await askKey();
-const widget = render(await load());
+// アプリで見本を出すときは、グラフの入る中の大きさで見せる
+const family = config.runsInWidget ? config.widgetFamily : 'medium';
+const widget = render(await load(), family);
 if (config.runsInWidget) Script.setWidget(widget);
-else await widget.presentSmall();
+else await widget.presentMedium();
 Script.complete();

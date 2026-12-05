@@ -9,8 +9,16 @@ interface Line {
   textColor?: { hex: string };
 }
 
+interface Box {
+  size?: { width: number; height: number };
+  backgroundColor?: { hex: string };
+  backgroundImage?: { strokes: string[] };
+  parent?: Box;
+}
+
 interface Run {
   lines: Line[];
+  boxes: Box[];
   url: string | undefined;
   auth: string | undefined;
   key: string | undefined;
@@ -36,20 +44,53 @@ async function runWidget(opts: {
   key?: string;
   inApp?: boolean;
   typed?: string;
+  family?: string;
 }): Promise<Run> {
   const keychain = new Map<string, string>(opts.key === undefined ? [] : [['kakeibot-widget-key', opts.key]]);
-  const run: Run = { lines: [], url: undefined, auth: undefined, key: undefined, presented: false };
-  class ListWidget {
-    url: string | undefined;
+  const run: Run = { lines: [], boxes: [], url: undefined, auth: undefined, key: undefined, presented: false };
+  class Stack implements Box {
+    size?: { width: number; height: number };
+    parent?: Box;
     addText(text: string) {
       const line: Line = { text, font: '' };
       run.lines.push(line);
       return line;
     }
     addSpacer() {}
+    addStack() {
+      const child = new Stack();
+      child.parent = this;
+      run.boxes.push(child);
+      return child;
+    }
+    layoutVertically() {}
+    topAlignContent() {}
+    centerAlignContent() {}
+  }
+  class ListWidget extends Stack {
+    url: string | undefined;
     presentSmall() {
       run.presented = true;
       return Promise.resolve();
+    }
+    presentMedium() {
+      run.presented = true;
+      return Promise.resolve();
+    }
+  }
+  class DrawContext {
+    strokes: string[] = [];
+    color = '';
+    setLineWidth() {}
+    setStrokeColor(c: { hex: string }) {
+      this.color = c.hex;
+    }
+    addPath() {}
+    strokePath() {
+      this.strokes.push(this.color);
+    }
+    getImage() {
+      return { strokes: this.strokes };
     }
   }
   class Request {
@@ -76,6 +117,17 @@ async function runWidget(opts: {
   }
   const globals: Record<string, unknown> = {
     ListWidget,
+    DrawContext,
+    Path: class {
+      addLines() {}
+    },
+    Point: function Point() {},
+    Size: class {
+      constructor(
+        public width: number,
+        public height: number,
+      ) {}
+    },
     Request,
     Alert,
     Color: Object.assign(
@@ -91,7 +143,11 @@ async function runWidget(opts: {
       set: (k: string, v: string) => keychain.set(k, v),
       remove: (k: string) => keychain.delete(k),
     },
-    config: { runsInApp: opts.inApp === true, runsInWidget: opts.inApp !== true },
+    config: {
+      runsInApp: opts.inApp === true,
+      runsInWidget: opts.inApp !== true,
+      widgetFamily: opts.family ?? 'small',
+    },
     Script: {
       setWidget: (w: ListWidget) => {
         run.url = w.url;
@@ -117,7 +173,7 @@ describe('Scriptable のウィジェット', () => {
     expect(texts(run)).toEqual([
       '12月の残り・あと27日',
       '¥22,500',
-      '予算 ¥50,000',
+      expect.stringMatching(/^予算 ¥50,000・\d{1,2}:\d{2} 時点$/),
       '食費 ¥12,000',
       '娯楽 -¥1,500',
       '交通費 ¥5,000',
@@ -134,6 +190,11 @@ describe('Scriptable のウィジェット', () => {
     ];
     const run = await runWidget({ key: 'k', body: JSON.stringify({ ...OK, total: null, categories }) });
     expect(texts(run)).toHaveLength(6);
+  });
+
+  it('全体の予算がなければ、読んだ時刻を見出しに添える', async () => {
+    const run = await runWidget({ key: 'k', body: JSON.stringify({ ...OK, total: null }) });
+    expect(texts(run)[0]).toMatch(/^12月の残り・あと27日・\d{1,2}:\d{2} 時点$/);
   });
 
   it('予算がなければ、決めると出ることを知らせる', async () => {
@@ -166,6 +227,78 @@ describe('Scriptable のウィジェット', () => {
     const run = await runWidget({});
     expect(run.auth).toBeUndefined();
     expect(texts(run)).toContain('Scriptable でこのスクリプトを開いて、キーを貼ってください。');
+  });
+
+  it('中の大きさでは、全体の残りの割合をリングに、カテゴリの使った割合を棒にする', async () => {
+    const run = await runWidget({ key: 'k', family: 'medium' });
+    expect(texts(run)).toEqual([
+      expect.stringMatching(/^12月の残り・あと27日・\d{1,2}:\d{2} 時点$/),
+      '45%',
+      '¥22,500',
+      '予算 ¥50,000',
+      '食費',
+      '¥12,000',
+      '娯楽',
+      '-¥1,500',
+      '交通費',
+      '¥5,000',
+      '日用品',
+      '¥4,000',
+    ]);
+    const ring = run.boxes.find((b) => b.backgroundImage);
+    expect(ring?.backgroundImage?.strokes).toEqual(['#8e8e93', '#22b35e']);
+    // 棒の中身：食費は6割、娯楽は超えたので全部を赤、交通費は使っていないので中身なし、日用品は2割
+    const fills = run.boxes.filter((b) => b.parent?.size?.height === 5);
+    expect(fills.map((b) => [b.size?.width, b.backgroundColor?.hex])).toEqual([
+      [101, '#06b860'],
+      [168, '#e5484d'],
+      [34, '#06b860'],
+    ]);
+  });
+
+  it('中の大きさで全体の予算を超えたら、リングを赤くして「超過」と出す', async () => {
+    const total = { name: '全体', budget: 50000, spent: 52000, remaining: -2000 };
+    const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
+    expect(texts(run)).toContain('超過');
+    expect(run.boxes.find((b) => b.backgroundImage)?.backgroundImage?.strokes).toEqual(['#8e8e93', '#ef4444']);
+  });
+
+  it('中の大きさで全体の予算がなければ、リングを出さずに棒を広げる', async () => {
+    const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: null }) });
+    expect(run.boxes.some((b) => b.backgroundImage)).toBe(false);
+    expect(
+      run.boxes.filter((b) => b.size?.height === 5 && b.parent?.size?.height !== 5).map((b) => b.size?.width),
+    ).toEqual([260, 260, 260, 260]);
+  });
+
+  it.each([
+    ['medium', 4],
+    ['large', 8],
+    ['extraLarge', 8],
+  ])('%s の大きさでは、カテゴリを%i行まで出す', async (family, rows) => {
+    const categories = Array.from({ length: 9 }, (_, i) => ({
+      name: `c${String(i)}`,
+      budget: 1000,
+      spent: 0,
+      remaining: 1000,
+    }));
+    const run = await runWidget({ key: 'k', family, body: JSON.stringify({ ...OK, categories }) });
+    expect(texts(run).filter((t) => /^c\d$/.test(t))).toHaveLength(rows);
+  });
+
+  it('リングの割合は、少しでも残っていれば1%、予算より多く残れば100%と出す', async () => {
+    const tiny = { name: '全体', budget: 50000, spent: 49990, remaining: 10 };
+    const extra = { name: '全体', budget: 50000, spent: -1000, remaining: 51000 };
+    const a = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: tiny }) });
+    const b = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: extra }) });
+    expect(texts(a)).toContain('1%');
+    expect(texts(b)).toContain('100%');
+  });
+
+  it('アプリで開いたときの見本は、グラフの入る中の大きさで出す', async () => {
+    const run = await runWidget({ key: 'k', inApp: true, typed: 'k' });
+    expect(run.presented).toBe(true);
+    expect(texts(run)).toContain('45%');
   });
 
   it('アプリで開くと、貼ったキーを前後の空白を除いてしまい、見本を出す', async () => {
