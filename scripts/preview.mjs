@@ -85,10 +85,11 @@ let entries = [
     date: day(d),
     source: store ? 'receipt' : 'text',
   }));
-let budget = 40000;
+let budget = 100000;
 let categoryBudgets = [
   { categoryName: '食費', amount: 15000 },
   { categoryName: '交際費', amount: 3000 },
+  { categoryName: '住居', amount: 60000 },
 ];
 let remind = false;
 let widgetKey = false;
@@ -117,13 +118,15 @@ function summary(month) {
       ? { month: d, expense, income, saving }
       : { month: d, expense: 38000 + i * 1500, income: 90000, saving: 4000 };
   });
+  const groups = groupByParent(byCategory, categories);
   return {
     month,
     expense,
     income,
     saving,
     byCategory,
-    groups: groupByParent(byCategory, categories),
+    groups,
+    budgetUse: previewBudgetUse(month, expense, groups),
     daily,
     entries: list,
     trend,
@@ -204,6 +207,39 @@ let fixedCosts = [
   fixed({ id: 3, name: 'Amazonプライム', amount: 5900, category: '趣味', cycle: 'yearly', month: 3, day: 15 }),
   fixed({ id: 4, name: 'ジム', amount: 7000, category: '美容', active: false }),
 ];
+
+// src/budget.ts の monthFixed・budgetUse の代わり（node から拡張子なしの import を読めないため）。
+// 架空の固定費は親カテゴリに付けているので、親でまとめない
+const previewBudgetUse = (month, expense, groups) => {
+  const byGroup = new Map();
+  for (const f of fixedCosts) {
+    if (!f.active || !f.autoRecord || (f.cycle === 'yearly' && f.month !== Number(month.slice(5)))) continue;
+    const paid = `${month}-${String(f.day).padStart(2, '0')}` <= today ? f.amount : 0;
+    const g = byGroup.get(f.category) ?? { total: 0, paid: 0 };
+    byGroup.set(f.category, { total: g.total + f.amount, paid: g.paid + paid });
+  }
+  const all = [...byGroup.values()].reduce((a, g) => ({ total: a.total + g.total, paid: a.paid + g.paid }), {
+    total: 0,
+    paid: 0,
+  });
+  const use = (spent, amount, fixed = { total: 0, paid: 0 }, isCategory = false) => {
+    const free = amount - fixed.total;
+    const used = Math.max(0, spent - fixed.paid);
+    return isCategory && free <= 0 && used === 0 ? null : { budget: free, spent: used, fixed: fixed.total };
+  };
+  return {
+    total: budget ? use(expense, budget, all) : null,
+    categories: categoryBudgets.map((cb) => ({
+      categoryName: cb.categoryName,
+      use: use(
+        groups.find((g) => g.name === cb.categoryName)?.total ?? 0,
+        cb.amount,
+        byGroup.get(cb.categoryName),
+        true,
+      ),
+    })),
+  };
+};
 
 // src/goals.ts の goalPlan の代わり（node から拡張子なしの import を読めないため。架空のデータを見せるだけ）
 const previewPlan = (g) => {

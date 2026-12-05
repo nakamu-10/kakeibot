@@ -10,6 +10,7 @@ import { undoBatch } from './changes';
 import { groupByParent, orderCategories, parentError, parentName } from './category';
 import { handleShiftApi } from './shift/api';
 import { hashWidgetKey, newWidgetKey } from './widget';
+import { budgetUse, monthFixed } from './budget';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -59,13 +60,28 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       repo.categoryBudgets(userId),
       repo.hasWidgetKey(userId),
     ]);
+    const groups = groupByParent(summary.byCategory, categories);
+    const monthFixedCosts = monthFixed(fixed, month, todayJST(), categories);
     return json({
       ...summary,
       // 親でまとめたカテゴリ別（画面で同じ計算を持たないように、ここで作る）
-      groups: groupByParent(summary.byCategory, categories),
+      groups,
       trend,
       budget,
       categoryBudgets: catBudgets,
+      // 固定費を除いた予算と支出（ADR 0021）。カテゴリの use が null なら、固定費だけで予算に届いている
+      budgetUse: {
+        total: budget ? budgetUse(summary.expense, budget, monthFixedCosts.all) : null,
+        categories: catBudgets.map((cb) => ({
+          categoryName: cb.categoryName,
+          use: budgetUse(
+            groups.find((g) => g.name === cb.categoryName)?.total ?? 0,
+            cb.amount,
+            monthFixedCosts.byGroup.get(cb.categoryName),
+            true,
+          ),
+        })),
+      },
       categories: orderCategories(categories),
       remind,
       balanceRemind,

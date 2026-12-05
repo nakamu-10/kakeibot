@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetAlert, budgetLine, budgetReport, clearsBudget, monthFixed, spendingDelta } from './budget';
+import { budgetAlert, budgetLine, budgetReport, budgetUse, clearsBudget, monthFixed, spendingDelta } from './budget';
 
 describe('budgetLine', () => {
   it('カテゴリの残りと使った割合を出す', () => {
@@ -351,5 +351,23 @@ describe('clearsBudget', () => {
   it('0 より大きい額は消さない', () => {
     expect(clearsBudget('30000')).toBe(false);
     expect(clearsBudget('0100')).toBe(false);
+  });
+});
+
+describe('budgetUse', () => {
+  it('固定費を予算と支出の両方から除く', () => {
+    expect(budgetUse(104243, 200000, { total: 84094, paid: 84094 })).toEqual({
+      budget: 115906,
+      spent: 20149,
+      fixed: 84094,
+    });
+  });
+
+  it('固定費だけで予算に届き、ほかに使っていないカテゴリは null', () => {
+    expect(budgetUse(72420, 72420, { total: 72420, paid: 72420 }, true)).toBeNull();
+  });
+
+  it('全体の予算は、固定費だけで届いても null にしない', () => {
+    expect(budgetUse(70000, 60000, { total: 70000, paid: 70000 })).toEqual({ budget: -10000, spent: 0, fixed: 70000 });
   });
 });
