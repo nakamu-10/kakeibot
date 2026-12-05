@@ -11,8 +11,22 @@ import { groupByParent, orderCategories, parentError, parentName } from './categ
 import { handleShiftApi } from './shift/api';
 import { hashWidgetKey, newWidgetKey } from './widget';
 import { budgetUse, monthFixed } from './budget';
+import { loadReport } from './shift/report';
+import { monthOutlook } from './outlook';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** 今月に入る給料と仕送り。読めなくてもホームは出したいので、失敗したら null */
+async function incomingThisMonth(env: Env, repo: Repo, userId: string, month: string) {
+  try {
+    const [y, m] = month.split('-').map(Number);
+    const report = await loadReport(env, repo, userId, y, m, Date.now());
+    return { items: report.incoming, calendarError: report.errors.length > 0 };
+  } catch (e) {
+    console.error('outlook incoming failed', e instanceof Error ? e.message : e);
+    return null;
+  }
+}
 
 /** LIFF画面から呼ばれるAPI（/api/...） */
 export async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
@@ -31,6 +45,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   if (method === 'GET' && path === '/summary') {
     const q = url.searchParams.get('month') ?? '';
     const month = /^\d{4}-\d{2}$/.test(q) ? q : monthOf(todayJST());
+    // 見込みは今月だけ。カレンダーを読むのに時間がかかるので、ほかの読み込みと並べて始める
+    const report = month === monthOf(todayJST()) ? incomingThisMonth(env, repo, userId, month) : null;
     const [
       summary,
       trend,
@@ -62,6 +78,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ]);
     const groups = groupByParent(summary.byCategory, categories);
     const monthFixedCosts = monthFixed(fixed, month, todayJST(), categories);
+    const incoming = await report;
     return json({
       ...summary,
       // 親でまとめたカテゴリ別（画面で同じ計算を持たないように、ここで作る）
@@ -85,6 +102,13 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
             ),
           })),
       },
+      // 月末の収支の見込み（ADR 0022）。calendarError なら、給料の予定が入っていない
+      outlook: incoming
+        ? {
+            ...monthOutlook(summary.income, summary.expense, incoming.items, monthFixedCosts.all, todayJST()),
+            calendarError: incoming.calendarError,
+          }
+        : null,
       categories: orderCategories(categories),
       remind,
       balanceRemind,

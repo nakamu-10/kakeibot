@@ -127,6 +127,7 @@ function summary(month) {
     byCategory,
     groups,
     budgetUse: previewBudgetUse(month, expense, groups),
+    outlook: month === today.slice(0, 7) ? previewOutlook(month, income, expense) : null,
     daily,
     entries: list,
     trend,
@@ -207,6 +208,27 @@ let fixedCosts = [
   fixed({ id: 3, name: 'Amazonプライム', amount: 5900, category: '趣味', cycle: 'yearly', month: 3, day: 15 }),
   fixed({ id: 4, name: 'ジム', amount: 7000, category: '美容', active: false }),
 ];
+
+// src/outlook.ts の monthOutlook の代わり。給料と仕送りは架空の額にする
+const previewOutlook = (month, income, expense) => {
+  const coming = [
+    { payDate: `${month}-15`, total: 10920 },
+    { payDate: `${month}-25`, total: 187000 },
+  ].filter((x) => x.payDate > today);
+  const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
+  const fixedLeft = fixedCosts
+    .filter((f) => f.active && f.autoRecord && (f.cycle !== 'yearly' || f.month === Number(month.slice(5))))
+    .filter((f) => `${month}-${String(Math.min(f.day, lastDay)).padStart(2, '0')}` > today)
+    .reduce((t, f) => t + f.amount, 0);
+  const incomeLeft = coming.reduce((t, x) => t + x.total, 0);
+  return {
+    balance: income + incomeLeft - expense - fixedLeft,
+    incomeLeft,
+    payDates: coming.map((x) => x.payDate),
+    fixedLeft,
+    calendarError: false,
+  };
+};
 
 // src/budget.ts の monthFixed・budgetUse の代わり（node から拡張子なしの import を読めないため）。
 // 架空の固定費は親カテゴリに付けているので、親でまとめない

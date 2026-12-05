@@ -34,6 +34,10 @@
         font-size: 18px;
         font-weight: 700;
       }
+      .outlook {
+        margin-top: 8px;
+        white-space: pre-line;
+      }
       .saving-line {
         margin-top: 16px;
         padding-top: 14px;
@@ -447,10 +451,11 @@
             <div class="label">この月の支出</div>
             <div class="main num expense" id="s-expense"></div>
             <div class="label">収入</div>
-            <div class="label">収支</div>
+            <div class="label" id="s-balance-label">収支</div>
             <div class="value num income" id="s-income"></div>
             <div class="value num" id="s-balance"></div>
           </div>
+          <div class="muted outlook" id="s-outlook"></div>
           <div class="saving-line" id="s-saving-box">
             <div class="inline" style="justify-content: space-between">
               <span>貯金・投資に回した額</span><strong class="num" id="s-saving"></strong>
@@ -829,6 +834,9 @@
       const $ = (id) => document.getElementById(id);
       const color = (i) => CAT_COLORS[i] ?? CAT_COLORS.at(-1);
       const yen = (n) => (n < 0 ? '-¥' : '¥') + Math.abs(n).toLocaleString('ja-JP');
+      // 収支は符号と色で見せる。半角の「-」は細くて見落とすので、幅のある「−」を使う
+      const signedYen = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + '¥' + Math.abs(n).toLocaleString('ja-JP');
+      const signClass = (n) => (n > 0 ? 'income' : n < 0 ? 'expense' : '');
       /** 予算の棒の長さ（%）。固定費だけで予算に届くと割合が出せない（percent が null）ので、いっぱいにする */
       const meterWidth = (u) => (u.percent === null ? 100 : Math.min(100, u.percent));
       /** 予算の使い具合の文。u は API の budgetUse（固定費を除いた予算と支出）。category ならカテゴリの行の短い形 */
@@ -901,6 +909,25 @@
       }
 
       // ---------- 表示 ----------
+      // 給料日の前は収支がマイナスに見えるので、今月は入る予定と払う固定費も入れた見込みを出す（ADR 0022）
+      function renderBalance() {
+        const now = data.income - data.expense;
+        const o = data.outlook;
+        const projected = o && (o.incomeLeft || o.fixedLeft);
+        const balance = projected ? o.balance : now;
+        $('s-balance-label').textContent = projected ? '月末の見込み' : '収支';
+        $('s-balance').textContent = signedYen(balance);
+        $('s-balance').className = 'value num ' + signClass(balance);
+        $('s-outlook').style.display = projected ? '' : 'none';
+        if (!projected) return;
+        const day = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+        const lines = [`今の収支 ${signedYen(now)}`];
+        if (o.incomeLeft) lines.push(`入る予定 ${signedYen(o.incomeLeft)}（${o.payDates.map(day).join('・')}）`);
+        if (o.fixedLeft) lines.push(`払う固定費 ${signedYen(-o.fixedLeft)}`);
+        if (o.calendarError) lines.push('シフトのカレンダーを読めなかったので、給料の予定は入っていません。');
+        $('s-outlook').textContent = lines.join('\n');
+      }
+
       function render() {
         const [y, m] = month.split('-');
         $('month').textContent = `${y}年${Number(m)}月`;
@@ -908,7 +935,7 @@
 
         $('s-expense').textContent = yen(data.expense);
         $('s-income').textContent = yen(data.income);
-        $('s-balance').textContent = yen(data.income - data.expense);
+        renderBalance();
         $('s-saving-box').style.display = data.saving ? '' : 'none';
         $('s-saving').textContent = yen(data.saving);
         const total = data.budgetUse.total;
@@ -993,7 +1020,7 @@
             const parts = [`支出 ${yen(t.expense)}`, `収入 ${yen(t.income)}`];
             if (t.saving) parts.push(`貯金 ${yen(t.saving)}`);
             return `<div class="month-row">
-          <div class="top"><span>${label}</span><span><span class="caption">収支</span><span class="num amount ${balance < 0 ? 'expense' : ''}">${yen(balance)}</span></span></div>
+          <div class="top"><span>${label}</span><span><span class="caption">収支</span><span class="num amount ${signClass(balance)}">${signedYen(balance)}</span></span></div>
           <div class="meta">${parts.map((x) => `<span class="num">${x}</span>`).join('')}</div>
         </div>`;
           })
@@ -1321,7 +1348,6 @@
       // ---------- 資産 ----------
       let editingAccount = null;
       const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      const signedYen = (n) => (n > 0 ? '+' : '') + yen(n);
 
       function renderAssets() {
         const { kinds, accounts, totals, allocation, history } = data.assets;
