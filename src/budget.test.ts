@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { budgetAlert, budgetLine, budgetReport, clearsBudget, monthFixed, spendingDelta } from './budget';
+import {
+  budgetAlert,
+  budgetLine,
+  budgetReport,
+  budgetUse,
+  clearsBudget,
+  usedPercent,
+  monthFixed,
+  spendingDelta,
+} from './budget';
 
 describe('budgetLine', () => {
   it('カテゴリの残りと使った割合を出す', () => {
@@ -351,5 +360,48 @@ describe('clearsBudget', () => {
   it('0 より大きい額は消さない', () => {
     expect(clearsBudget('30000')).toBe(false);
     expect(clearsBudget('0100')).toBe(false);
+  });
+});
+
+describe('budgetUse', () => {
+  it('固定費を予算と支出の両方から除く', () => {
+    expect(budgetUse(104243, 200000, { total: 84094, paid: 84094 })).toEqual({
+      budget: 115906,
+      spent: 20149,
+      fixed: 84094,
+      percent: 17,
+    });
+  });
+
+  it('固定費だけで予算に届き、ほかに使っていないカテゴリは null', () => {
+    expect(budgetUse(72420, 72420, { total: 72420, paid: 72420 }, true)).toBeNull();
+  });
+
+  it('全体の予算は、固定費だけで届いても null にしない', () => {
+    expect(budgetUse(70000, 60000, { total: 70000, paid: 70000 })).toEqual({
+      budget: -10000,
+      spent: 0,
+      fixed: 70000,
+      percent: null,
+    });
+  });
+});
+
+describe('usedPercent', () => {
+  it('100% までは切り捨て、超えたら切り上げる', () => {
+    expect(usedPercent(796, 1000)).toBe(79);
+    expect(usedPercent(1001, 1000)).toBe(101);
+    expect(usedPercent(1000, 1000)).toBe(100);
+  });
+
+  it('小数の誤差で 1% ずれない', () => {
+    expect(usedPercent(29, 100)).toBe(29);
+    expect(usedPercent(57, 100)).toBe(57);
+    expect(usedPercent(110, 100)).toBe(110);
+  });
+
+  it('予算が 0 以下なら null', () => {
+    expect(usedPercent(0, 0)).toBeNull();
+    expect(usedPercent(800, -1000)).toBeNull();
   });
 });

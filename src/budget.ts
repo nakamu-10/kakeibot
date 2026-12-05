@@ -8,25 +8,31 @@ const WARN_RATIOS = [1, 0.9, 0.8];
 type Spending = Pick<Entry, 'type' | 'category' | 'amount'>;
 
 /**
+ * 予算の何%を使ったか。予算が 0 以下なら割合は出せないので null。
+ * 100% までは切り捨てる。四捨五入だと 79.6% が「80%」と出て、まだ8割に届いていないのに届いたように見える。
+ * 超えたら切り上げる。切り捨てると ¥1 超えただけでも「100%」になり、超えたように見えない
+ */
+export function usedPercent(spent: number, budget: number): number | null {
+  if (budget <= 0) return null;
+  // spent / budget * 100 だと、29 / 100 が 28.999… になって 28% と出る
+  const raw = (spent * 100) / budget;
+  return spent > budget ? Math.ceil(raw) : Math.floor(raw);
+}
+
+/**
  * 「食費の予算残り ¥12,000（60% 使用）」。name を省くと全体の予算。
  * fixed があるときは、spent と budget に固定費を除いた額を渡す
  */
 export function budgetLine(spent: number, budget: number, name = '', fixed = 0): string {
   const prefix = name ? `${name}の` : '';
   const scope = fixed ? '固定費を除いて' : '';
-  // 0 で割ると「Infinity% 使用」になる
-  if (budget <= 0) {
+  const percent = usedPercent(spent, budget);
+  if (percent === null) {
     const reason = fixed ? '（固定費だけで予算に届いています）' : '';
     if (spent > budget) return `${prefix}予算を ${yen(spent - budget)} 超えています${reason}`;
     return fixed ? `${prefix}予算は固定費だけで使い切っています` : `${prefix}予算を使い切っています`;
   }
-  if (spent > budget) {
-    // 切り捨てると ¥1 超えただけでも「100% 使用」になり、超えたように見えない
-    const over = Math.ceil((spent * 100) / budget);
-    return `${prefix}予算を ${yen(spent - budget)} 超えています（${scope}${over}% 使用）`;
-  }
-  // 四捨五入だと 79.6% が「80%」と出て、まだ8割に届いていないのに届いたように見える
-  const percent = Math.floor((spent * 100) / budget);
+  if (spent > budget) return `${prefix}予算を ${yen(spent - budget)} 超えています（${scope}${percent}% 使用）`;
   return `${prefix}予算残り ${yen(budget - spent)}（${scope}${percent}% 使用）`;
 }
 
@@ -86,22 +92,40 @@ interface BudgetInput {
 /** 「予算 食費 なし」「予算 食費 00」のように、カテゴリの予算を消す金額か */
 export const clearsBudget = (amount: string) => amount === 'なし' || Number(amount) === 0;
 
+export interface BudgetUse {
+  /** 固定費を除いた予算 */
+  budget: number;
+  /** 固定費を除いた支出 */
+  spent: number;
+  /** その月の固定費 */
+  fixed: number;
+  /** 固定費を除いた予算の何%を使ったか（usedPercent） */
+  percent: number | null;
+}
+
 /**
- * 予算の残りの行と、8割などの警告。固定費は予算から先に引く。まだ払っていない分も引いておく。
+ * 固定費を予算から先に引く。まだ払っていない分も引いておく（ADR 0021）。
  * 固定費だけで予算に届き、ほかに使っていないカテゴリ（家賃だけの「住居」など）は、
- * 残りを見ても使い方を変えられないので出さない
+ * 残りを見ても使い方を変えられないので null
  */
+export function budgetUse(spent: number, budget: number, fixed = NO_FIXED, isCategory = false): BudgetUse | null {
+  const free = budget - fixed.total;
+  // 自動の記録を手で消したり減らしたりすると、払ったはずの額が支出に入っておらず、負になる
+  const used = Math.max(0, spent - fixed.paid);
+  if (isCategory && free <= 0 && used === 0) return null;
+  return { budget: free, spent: used, fixed: fixed.total, percent: usedPercent(used, free) };
+}
+
+/** 予算の残りの行と、8割などの警告 */
 export function budgetReport(input: BudgetInput): { line: string | null; alert: string | null } {
   const { spent, added, today, name = '', warn } = input;
   const fixed = input.fixed ?? NO_FIXED;
-  const budget = input.budget - fixed.total;
-  // 自動の記録を手で消したり減らしたりすると、払ったはずの額が支出に入っておらず、負になる
-  const after = Math.max(0, spent - fixed.paid);
+  const use = budgetUse(spent, input.budget, fixed, name !== '');
+  if (!use) return { line: null, alert: null };
   const before = Math.max(0, spent - added - fixed.paid);
-  if (name && budget <= 0 && after === 0) return { line: null, alert: null };
   return {
-    line: budgetLine(after, budget, name, fixed.total),
-    alert: warn ? budgetAlert(before, after, budget, today, name, fixed.total) : null,
+    line: budgetLine(use.spent, use.budget, name, use.fixed),
+    alert: warn ? budgetAlert(before, use.spent, use.budget, today, name, use.fixed) : null,
   };
 }
 

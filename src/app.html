@@ -829,6 +829,21 @@
       const $ = (id) => document.getElementById(id);
       const color = (i) => CAT_COLORS[i] ?? CAT_COLORS.at(-1);
       const yen = (n) => (n < 0 ? '-¥' : '¥') + Math.abs(n).toLocaleString('ja-JP');
+      /** 予算の棒の長さ（%）。固定費だけで予算に届くと割合が出せない（percent が null）ので、いっぱいにする */
+      const meterWidth = (u) => (u.percent === null ? 100 : Math.min(100, u.percent));
+      /** 予算の使い具合の文。u は API の budgetUse（固定費を除いた予算と支出）。category ならカテゴリの行の短い形 */
+      function budgetText(u, category) {
+        if (u.budget <= 0) {
+          return u.spent > u.budget
+            ? `固定費だけで予算に届いています（${yen(u.spent - u.budget)} 超過）`
+            : '予算は固定費だけで使い切っています';
+        }
+        const base = u.fixed
+          ? `固定費${category ? '' : ` ${yen(u.fixed)} `}を除いた ${yen(u.budget)} のうち ${u.percent}%`
+          : `予算 ${yen(u.budget)} のうち ${u.percent}%`;
+        if (!category) return `${base} を使いました`;
+        return `${base}（${u.spent > u.budget ? `${yen(u.spent - u.budget)} 超過` : `残り ${yen(u.budget - u.spent)}`}）`;
+      }
       let token = null,
         data = null,
         month = null,
@@ -896,14 +911,15 @@
         $('s-balance').textContent = yen(data.income - data.expense);
         $('s-saving-box').style.display = data.saving ? '' : 'none';
         $('s-saving').textContent = yen(data.saving);
-        if (data.budget > 0) {
-          const rate = data.expense / data.budget;
+        const total = data.budgetUse.total;
+        if (total) {
+          const over = total.spent > total.budget;
           $('budget-box').style.display = '';
-          $('budget-left').textContent = yen(data.budget - data.expense);
-          $('budget-left').className = 'num ' + (rate > 1 ? 'expense' : '');
-          $('budget-text').textContent = `予算 ${yen(data.budget)} のうち ${Math.round(rate * 100)}% を使いました`;
-          $('budget-bar').classList.toggle('over', rate > 1);
-          $('budget-bar').firstElementChild.style.width = Math.min(100, rate * 100) + '%';
+          $('budget-left').textContent = yen(total.budget - total.spent);
+          $('budget-left').className = 'num ' + (over ? 'expense' : '');
+          $('budget-text').textContent = budgetText(total, false);
+          $('budget-bar').classList.toggle('over', over);
+          $('budget-bar').firstElementChild.style.width = meterWidth(total) + '%';
         } else {
           $('budget-box').style.display = 'none';
         }
@@ -918,24 +934,23 @@
         });
 
         // 上の1本の帯で支出に占める割合を見せ、下にカテゴリごとの金額と棒を並べる
-        const total = data.expense || 1;
-        const pct = (v) => Math.round((v / total) * 100);
-        const catBudgets = data.categoryBudgets || [];
+        const pct = (v) => Math.round((v / (data.expense || 1)) * 100);
+        const catUses = data.budgetUse.categories;
         $('cat-list').innerHTML = data.groups.length
           ? `<div class="stack">${data.groups
               .map((g, i) => `<div style="flex:${g.total};background:${color(i)}" title="${esc(g.name)}"></div>`)
               .join('')}</div>` +
             data.groups
               .map((g, i) => {
-                // 0円の予算は割合が出せないので、予算がないものとして扱う
-                const cb = catBudgets.find((b) => b.categoryName === g.name && b.amount > 0);
-                const rate = cb ? g.total / cb.amount : 0;
+                // 固定費だけで予算に届き、ほかに使っていないものは use が null。予算がないものとして扱う
+                const cb = catUses.find((b) => b.categoryName === g.name)?.use;
+                const over = cb && cb.spent > cb.budget;
                 const budgetHtml = cb
-                  ? `<div class="cat-budget-sub ${rate > 1 ? 'expense' : ''}">予算 ${yen(cb.amount)} のうち ${Math.round(rate * 100)}%（${rate > 1 ? `${yen(g.total - cb.amount)} 超過` : `残り ${yen(cb.amount - g.total)}`}）</div>`
+                  ? `<div class="cat-budget-sub ${over ? 'expense' : ''}">${budgetText(cb, true)}</div>`
                   : '';
                 // 予算があれば、棒は下の文と同じく予算の使い具合にする。色も全体の予算の棒にそろえ、割合の棒と見分ける
                 const meter = cb
-                  ? `<div class="meter ${rate > 1 ? 'over' : ''}"><div style="width:${Math.min(100, rate * 100)}%"></div></div>`
+                  ? `<div class="meter ${over ? 'over' : ''}"><div style="width:${meterWidth(cb)}%"></div></div>`
                   : `<div class="meter"><div style="width:${pct(g.total)}%;background:${color(i)}"></div></div>`;
                 return `<div class="cat-row">
           <div class="top"><span><span class="dot" style="background:${color(i)}"></span>${esc(g.name)}</span>
