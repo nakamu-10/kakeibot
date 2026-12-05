@@ -268,7 +268,33 @@ describe('Scriptable のウィジェット', () => {
     expect(run.boxes.some((b) => b.backgroundImage)).toBe(false);
     expect(
       run.boxes.filter((b) => b.size?.height === 5 && b.parent?.size?.height !== 5).map((b) => b.size?.width),
-    ).toEqual([290, 290, 290, 290]);
+    ).toEqual([260, 260, 260, 260]);
+  });
+
+  it('大の大きさでは、カテゴリを8行まで出す', async () => {
+    const categories = Array.from({ length: 9 }, (_, i) => ({
+      name: `c${String(i)}`,
+      budget: 1000,
+      spent: 0,
+      remaining: 1000,
+    }));
+    const run = await runWidget({ key: 'k', family: 'large', body: JSON.stringify({ ...OK, categories }) });
+    expect(texts(run).filter((t) => /^c\d$/.test(t))).toHaveLength(8);
+  });
+
+  it('リングの割合は、少しでも残っていれば1%、予算より多く残れば100%と出す', async () => {
+    const tiny = { name: '全体', budget: 50000, spent: 49990, remaining: 10 };
+    const extra = { name: '全体', budget: 50000, spent: -1000, remaining: 51000 };
+    const a = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: tiny }) });
+    const b = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: extra }) });
+    expect(texts(a)).toContain('1%');
+    expect(texts(b)).toContain('100%');
+  });
+
+  it('アプリで開いたときの見本は、グラフの入る中の大きさで出す', async () => {
+    const run = await runWidget({ key: 'k', inApp: true, typed: 'k' });
+    expect(run.presented).toBe(true);
+    expect(texts(run)).toContain('45%');
   });
 
   it('アプリで開くと、貼ったキーを前後の空白を除いてしまい、見本を出す', async () => {

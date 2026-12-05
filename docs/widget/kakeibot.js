@@ -74,7 +74,8 @@ const RING_GREEN = new Color('#22b35e');
 const RING_RED = new Color('#ef4444');
 const TRACK = color('#e8eaed', '#3a3a3c');
 const BAR_WIDTH = 168;
-const BAR_WIDTH_WIDE = 290;
+// 4.7 インチの iPhone SE の中のウィジェットは、余白を除くと約289pt しかない
+const BAR_WIDTH_WIDE = 260;
 
 /** 残りの割合のリング。Path に弧がないので、短い線をつないで描く */
 function ringImage(ratio, over) {
@@ -179,8 +180,15 @@ function renderSmall(data) {
   return widget;
 }
 
-/** 中と大：左に全体の残りのリング、右にカテゴリの使った割合の棒 */
-function renderWide(data) {
+/** リングの中の割合。少しでも残っていれば 0% と出さず、返金で予算より多く残っても 100% までにする */
+function ringLabel(remaining, budget) {
+  if (remaining < 0) return '超過';
+  if (remaining === 0) return '0%';
+  return `${Math.min(100, Math.max(1, Math.floor((remaining * 100) / budget)))}%`;
+}
+
+/** 中・大・iPad の特大：左に全体の残りのリング、右にカテゴリの使った割合の棒 */
+function renderWide(data, rows) {
   const widget = newWidget();
   // 中身は幅いっぱいにならないので、左右の空きが同じになるよう真ん中に置く
   const outer = widget.addStack();
@@ -198,14 +206,9 @@ function renderWide(data) {
     left.layoutVertically();
     const ring = left.addStack();
     ring.size = new Size(64, 64);
-    ring.backgroundImage = ringImage(Math.max(0, remaining / budget), remaining < 0);
+    ring.backgroundImage = ringImage(Math.min(1, Math.max(0, remaining / budget)), remaining < 0);
     ring.centerAlignContent();
-    addLine(
-      ring,
-      remaining < 0 ? '超過' : `${Math.floor((remaining * 100) / budget)}%`,
-      Font.boldRoundedSystemFont(14),
-      INK,
-    );
+    addLine(ring, ringLabel(remaining, budget), Font.boldRoundedSystemFont(14), INK);
     left.addSpacer(4);
     addLine(left, yen(remaining), Font.boldRoundedSystemFont(16), remaining < 0 ? RED : GREEN);
     addLine(left, `予算 ${yen(budget)}`, Font.systemFont(10), SUB);
@@ -213,14 +216,16 @@ function renderWide(data) {
   }
   const right = body.addStack();
   right.layoutVertically();
-  addCategories(right, data.categories.slice(0, 4), data.total ? BAR_WIDTH : BAR_WIDTH_WIDE);
+  addCategories(right, data.categories.slice(0, rows), data.total ? BAR_WIDTH : BAR_WIDTH_WIDE);
   return widget;
 }
 
 function render({ data, message }, family) {
   if (!data) return renderMessage(message);
   if (!data.total && !data.categories.length) return renderMessage('予算を決めると、ここに残りが出ます。');
-  return family === 'medium' || family === 'large' ? renderWide(data) : renderSmall(data);
+  if (family === 'medium') return renderWide(data, 4);
+  if (family === 'large' || family === 'extraLarge') return renderWide(data, 8);
+  return renderSmall(data);
 }
 
 if (config.runsInApp) await askKey();
