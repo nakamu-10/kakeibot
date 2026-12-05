@@ -24,6 +24,12 @@ export function yen(n: number): string {
   return (n < 0 ? '-¥' : '¥') + Math.abs(n).toLocaleString('ja-JP');
 }
 
+/** 収支のように、プラスにもマイナスにもなる額。半角の「-」は細くて見落とすので、幅のある「−」を使う */
+export function signedYen(n: number): string {
+  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
+  return `${sign}¥${Math.abs(n).toLocaleString('ja-JP')}`;
+}
+
 /** 全角英数・記号を半角に、カンマ・円記号を除去 */
 export function normalize(s: string): string {
   return s
