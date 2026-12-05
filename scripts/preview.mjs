@@ -228,19 +228,24 @@ const previewBudgetUse = (month, expense, groups) => {
   const use = (spent, amount, fixed = { total: 0, paid: 0 }, isCategory = false) => {
     const free = amount - fixed.total;
     const used = Math.max(0, spent - fixed.paid);
-    return isCategory && free <= 0 && used === 0 ? null : { budget: free, spent: used, fixed: fixed.total };
+    if (isCategory && free <= 0 && used === 0) return null;
+    const raw = (used * 100) / free;
+    const percent = free <= 0 ? null : used > free ? Math.ceil(raw) : Math.floor(raw);
+    return { budget: free, spent: used, fixed: fixed.total, percent };
   };
   return {
     total: budget ? use(expense, budget, all) : null,
-    categories: categoryBudgets.map((cb) => ({
-      categoryName: cb.categoryName,
-      use: use(
-        groups.find((g) => g.name === cb.categoryName)?.total ?? 0,
-        cb.amount,
-        byGroup.get(cb.categoryName),
-        true,
-      ),
-    })),
+    categories: categoryBudgets
+      .filter((cb) => cb.amount > 0)
+      .map((cb) => ({
+        categoryName: cb.categoryName,
+        use: use(
+          groups.find((g) => g.name === cb.categoryName)?.total ?? 0,
+          cb.amount,
+          byGroup.get(cb.categoryName),
+          true,
+        ),
+      })),
   };
 };
 
