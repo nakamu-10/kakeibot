@@ -6,8 +6,12 @@ describe('budgetStatus', () => {
     expect(budgetStatus('2026-11', '2026-11-10', 20000, 60000)).toEqual({
       month: '2026-11',
       budget: 60000,
+      fixedCosts: 0,
+      flexibleBudget: 60000,
       spent: 20000,
+      flexibleSpent: 20000,
       remaining: 40000,
+      percentUsed: 33,
       daysInMonth: 30,
       daysPassed: 10,
       dailyAverage: 2000,
@@ -23,6 +27,33 @@ describe('budgetStatus', () => {
       budget: null,
       remaining: null,
       safeDailySpend: null,
+    });
+  });
+  it('固定費は予算から先に引き、日割りのペースは固定費を除いた支出で見る', () => {
+    // 12/5 の数字。家賃などは1日に払った
+    expect(budgetStatus('2026-12', '2026-12-05', 104243, 200000, { total: 84094, paid: 84094 })).toMatchObject({
+      fixedCosts: 84094,
+      flexibleBudget: 115906,
+      flexibleSpent: 20149,
+      remaining: 95757,
+      percentUsed: 17,
+      dailyAverage: 4030,
+      projectedTotal: 124924 + 84094,
+      safeDailySpend: 3546,
+    });
+  });
+  it('まだ払っていない固定費も、残りから先に引く', () => {
+    expect(budgetStatus('2026-12', '2026-12-05', 10000, 100000, { total: 60000, paid: 0 })).toMatchObject({
+      remaining: 30000,
+      projectedTotal: 62000 + 60000,
+    });
+  });
+  it('固定費だけで予算に届くカテゴリは、flexibleBudget が 0 以下で、割合は null', () => {
+    expect(budgetStatus('2026-12', '2026-12-05', 72420, 72420, { total: 72420, paid: 72420 })).toMatchObject({
+      flexibleBudget: 0,
+      remaining: 0,
+      percentUsed: null,
+      safeDailySpend: 0,
     });
   });
 });
