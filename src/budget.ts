@@ -86,22 +86,38 @@ interface BudgetInput {
 /** 「予算 食費 なし」「予算 食費 00」のように、カテゴリの予算を消す金額か */
 export const clearsBudget = (amount: string) => amount === 'なし' || Number(amount) === 0;
 
+export interface BudgetUse {
+  /** 固定費を除いた予算 */
+  budget: number;
+  /** 固定費を除いた支出 */
+  spent: number;
+  /** その月の固定費 */
+  fixed: number;
+}
+
 /**
- * 予算の残りの行と、8割などの警告。固定費は予算から先に引く。まだ払っていない分も引いておく。
+ * 固定費を予算から先に引く。まだ払っていない分も引いておく（ADR 0021）。
  * 固定費だけで予算に届き、ほかに使っていないカテゴリ（家賃だけの「住居」など）は、
- * 残りを見ても使い方を変えられないので出さない
+ * 残りを見ても使い方を変えられないので null
  */
+export function budgetUse(spent: number, budget: number, fixed = NO_FIXED, isCategory = false): BudgetUse | null {
+  const free = budget - fixed.total;
+  // 自動の記録を手で消したり減らしたりすると、払ったはずの額が支出に入っておらず、負になる
+  const used = Math.max(0, spent - fixed.paid);
+  if (isCategory && free <= 0 && used === 0) return null;
+  return { budget: free, spent: used, fixed: fixed.total };
+}
+
+/** 予算の残りの行と、8割などの警告 */
 export function budgetReport(input: BudgetInput): { line: string | null; alert: string | null } {
   const { spent, added, today, name = '', warn } = input;
   const fixed = input.fixed ?? NO_FIXED;
-  const budget = input.budget - fixed.total;
-  // 自動の記録を手で消したり減らしたりすると、払ったはずの額が支出に入っておらず、負になる
-  const after = Math.max(0, spent - fixed.paid);
+  const use = budgetUse(spent, input.budget, fixed, name !== '');
+  if (!use) return { line: null, alert: null };
   const before = Math.max(0, spent - added - fixed.paid);
-  if (name && budget <= 0 && after === 0) return { line: null, alert: null };
   return {
-    line: budgetLine(after, budget, name, fixed.total),
-    alert: warn ? budgetAlert(before, after, budget, today, name, fixed.total) : null,
+    line: budgetLine(use.spent, use.budget, name, use.fixed),
+    alert: warn ? budgetAlert(before, use.spent, use.budget, today, name, use.fixed) : null,
   };
 }
 
