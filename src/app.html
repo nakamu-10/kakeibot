@@ -896,8 +896,9 @@
               .join('')}</div>` +
             data.groups
               .map((g, i) => {
-                const cb = catBudgets.find((b) => b.categoryName === g.name);
-                const rate = cb && cb.amount > 0 ? g.total / cb.amount : 0;
+                // 0円の予算は割合が出せないので、予算がないものとして扱う
+                const cb = catBudgets.find((b) => b.categoryName === g.name && b.amount > 0);
+                const rate = cb ? g.total / cb.amount : 0;
                 const budgetHtml = cb
                   ? `<div class="cat-budget-sub ${rate > 1 ? 'expense' : ''}">予算 ${yen(cb.amount)} のうち ${Math.round(rate * 100)}%（${rate > 1 ? `${yen(g.total - cb.amount)} 超過` : `残り ${yen(cb.amount - g.total)}`}）</div>`
                   : '';
