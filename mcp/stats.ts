@@ -1,28 +1,44 @@
 import type { CategoryGroup } from '../src/category';
+import { usedPercent, type MonthFixed } from '../src/budget';
 import type { Category } from '../src/types';
 import { daysInMonth, monthOf } from '../src/util';
 
 /**
- * 予算に対する今月のペース。month が今月でなければ、その月はもう終わった（または始まっていない）ものとして扱う
+ * 予算に対する今月のペース。month が今月でなければ、その月はもう終わった（または始まっていない）ものとして扱う。
+ * 固定費は予算から先に引き、日割りのペースは固定費を除いた支出で見る（ADR 0021）。
+ * 家賃のように月の初めに払うものを日割りにすると、月末の見込みが何倍にもなる
  */
-export function budgetStatus(month: string, today: string, spent: number, budget: number) {
+export function budgetStatus(
+  month: string,
+  today: string,
+  spent: number,
+  budget: number,
+  fixed: MonthFixed = { total: 0, paid: 0 },
+) {
   const days = daysInMonth(month);
   const current = monthOf(today);
   const daysPassed = month < current ? days : month > current ? 0 : Number(today.slice(8, 10));
-  const dailyAverage = daysPassed ? Math.round(spent / daysPassed) : 0;
   const daysLeft = days - daysPassed;
+  // 自動の記録を手で消したり減らしたりすると、払ったはずの額が支出に入っておらず、負になる
+  const flexibleSpent = Math.max(0, spent - fixed.paid);
+  const flexibleBudget = budget ? budget - fixed.total : null;
+  const remaining = flexibleBudget === null ? null : flexibleBudget - flexibleSpent;
   return {
     month,
     budget: budget || null,
+    fixedCosts: fixed.total,
+    flexibleBudget,
     spent,
-    remaining: budget ? budget - spent : null,
+    flexibleSpent,
+    remaining,
+    percentUsed: flexibleBudget === null ? null : usedPercent(flexibleSpent, flexibleBudget),
     daysInMonth: days,
     daysPassed,
-    dailyAverage,
-    /** このペースで月末まで使ったときの支出 */
-    projectedTotal: daysPassed ? Math.round((spent / daysPassed) * days) : spent,
+    dailyAverage: daysPassed ? Math.round(flexibleSpent / daysPassed) : 0,
+    /** このペースで月末まで使ったときの支出（固定費を含む） */
+    projectedTotal: (daysPassed ? Math.round((flexibleSpent / daysPassed) * days) : flexibleSpent) + fixed.total,
     /** 残りの日に、1日いくらまでなら予算に収まるか（今日の分を含む） */
-    safeDailySpend: budget && daysLeft > 0 ? Math.max(0, Math.floor((budget - spent) / (daysLeft + 1))) : null,
+    safeDailySpend: remaining !== null && daysLeft > 0 ? Math.max(0, Math.floor(remaining / (daysLeft + 1))) : null,
   };
 }
 

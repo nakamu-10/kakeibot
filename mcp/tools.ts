@@ -28,6 +28,7 @@ import { findRecurring, monthlyTotal, sanitizeFixedCost } from '../src/fixed';
 import { Repo } from '../src/db';
 import { loadReport } from '../src/shift/report';
 import { monthOf, shiftMonth, todayJST } from '../src/util';
+import { monthFixed } from '../src/budget';
 import type { McpEnv } from './env';
 import { budgetStatus, categoryTree, compareGroups, usageInsights } from './stats';
 
@@ -173,26 +174,38 @@ export function createServer(env: McpEnv, userId: string): McpServer {
     {
       title: '予算のペース',
       description:
-        '月の予算に対する支出のペース。projectedTotal はこのペースで月末まで使ったときの支出、' +
+        '月の予算に対する支出のペース。固定費（自動で記録するもの）は予算から先に引いて見る。' +
+        'budget は決めた予算、fixedCosts はその月の固定費、flexibleBudget は予算 − 固定費、' +
+        'spent は固定費も含めた支出、flexibleSpent は固定費を除いた支出、percentUsed は flexibleBudget の何%を使ったか。' +
+        'remaining は flexibleBudget − flexibleSpent（ふだんは予算 − 支出 − まだ払っていない固定費と同じ）。' +
+        'dailyAverage と projectedTotal（このペースで月末まで使ったときの、固定費を含む支出）は固定費を除いた支出の日割り。' +
         'safeDailySpend は残りの日（今日を含む）に1日いくらまでなら予算に収まるか。予算がなければ budget は null。' +
-        'byCategory にはカテゴリ別予算のペースも出る。',
+        'byCategory にはカテゴリ別予算のペースも出る。固定費だけで予算に届くカテゴリは flexibleBudget が 0 以下になる。' +
+        'flexibleBudget が負なのは、使いすぎではなく固定費が予算より多いということ。' +
+        '固定費は払う日になったら記録されたとみなし、過ぎた月も今の固定費の登録で計算するので、' +
+        'あとで足した固定費があると過ぎた月の flexibleSpent は少なめに出る。月どうしの比べには compare_months を使う。',
       inputSchema: z.object({ month: MONTH.optional() }),
       annotations: READ_ONLY,
     },
     async ({ month }) => {
       const today = todayJST();
       const m = month ?? monthOf(today);
-      const [s, budget, cats, catBudgets] = await Promise.all([
+      const [s, budget, cats, catBudgets, fixedCosts] = await Promise.all([
         repo.monthSummary(userId, m),
         repo.budget(userId),
         repo.categories(userId),
         repo.categoryBudgets(userId),
+        repo.fixedCosts(userId),
       ]);
-      const overall = budgetStatus(m, today, s.expense, budget);
+      const fixed = monthFixed(fixedCosts, m, today, cats);
+      const overall = budgetStatus(m, today, s.expense, budget, fixed.all);
       const groups = groupByParent(s.byCategory, cats);
       const byCategory = catBudgets.map((cb) => {
         const spent = groups.find((g) => g.name === cb.categoryName)?.total ?? 0;
-        return { category: cb.categoryName, ...budgetStatus(m, today, spent, cb.amount) };
+        return {
+          category: cb.categoryName,
+          ...budgetStatus(m, today, spent, cb.amount, fixed.byGroup.get(cb.categoryName)),
+        };
       });
       return result({ ...overall, byCategory });
     },
