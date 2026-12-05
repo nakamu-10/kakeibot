@@ -18,10 +18,18 @@ describe('widgetData', () => {
   const cats = [cat(1, '食費', 1), cat(2, '娯楽', 2), cat(3, '交通費', 3)];
 
   it('全体とカテゴリの予算・使った額・残りを、カテゴリの並び順に返す', () => {
-    const data = widgetData('2026-12-05', 27500, groups, cats, 50000, [
-      { categoryName: '娯楽', amount: 10000 },
-      { categoryName: '食費', amount: 30000 },
-    ]);
+    const data = widgetData(
+      '2026-12-05',
+      27500,
+      groups,
+      cats,
+      50000,
+      [
+        { categoryName: '娯楽', amount: 10000 },
+        { categoryName: '食費', amount: 30000 },
+      ],
+      [],
+    );
     expect(data).toEqual({
       month: '2026-12',
       daysLeft: 27,
@@ -34,16 +42,16 @@ describe('widgetData', () => {
   });
 
   it('全体の予算がなければ total は null', () => {
-    expect(widgetData('2026-12-05', 27500, groups, cats, 0, []).total).toBeNull();
+    expect(widgetData('2026-12-05', 27500, groups, cats, 0, [], []).total).toBeNull();
   });
 
   it('まだ使っていないカテゴリは、予算がそのまま残り', () => {
-    const data = widgetData('2026-12-05', 0, [], cats, 0, [{ categoryName: '食費', amount: 30000 }]);
+    const data = widgetData('2026-12-05', 0, [], cats, 0, [{ categoryName: '食費', amount: 30000 }], []);
     expect(data.categories).toEqual([{ name: '食費', budget: 30000, spent: 0, remaining: 30000 }]);
   });
 
   it('超えたら残りは負の数', () => {
-    const data = widgetData('2026-12-05', 18000, groups, cats, 0, [{ categoryName: '食費', amount: 15000 }]);
+    const data = widgetData('2026-12-05', 18000, groups, cats, 0, [{ categoryName: '食費', amount: 15000 }], []);
     expect(data.categories[0].remaining).toBe(-3000);
   });
 
@@ -54,17 +62,94 @@ describe('widgetData', () => {
       cat(2, '娯楽', 1, { parentId: 4 }),
       cat(5, '投資', 3, { saving: true }),
     ];
-    const data = widgetData('2026-12-05', 0, [], moved, 0, [
-      { categoryName: '娯楽', amount: 10000 },
-      { categoryName: '投資', amount: 20000 },
-      { categoryName: '消したカテゴリ', amount: 5000 },
-      { categoryName: '食費', amount: 30000 },
-    ]);
+    const data = widgetData(
+      '2026-12-05',
+      0,
+      [],
+      moved,
+      0,
+      [
+        { categoryName: '娯楽', amount: 10000 },
+        { categoryName: '投資', amount: 20000 },
+        { categoryName: '消したカテゴリ', amount: 5000 },
+        { categoryName: '食費', amount: 30000 },
+      ],
+      [],
+    );
     expect(data.categories.map((c) => c.name)).toEqual(['食費']);
   });
 
+  it('予算と使った額は、固定費を除いた額にする', () => {
+    const withRent = [...cats, cat(6, '住居', 4), cat(7, '通信費', 5)];
+    const rent = {
+      amount: 70000,
+      category: '住居',
+      cycle: 'monthly' as const,
+      day: 1,
+      month: 0,
+      active: true,
+      autoRecord: true,
+    };
+    const phone = { ...rent, amount: 5000, category: '通信費' };
+    const data = widgetData(
+      '2026-12-05',
+      100000,
+      [...groups, { name: '住居', total: 70000 }, { name: '通信費', total: 7500 }],
+      withRent,
+      200000,
+      [
+        { categoryName: '食費', amount: 30000 },
+        { categoryName: '住居', amount: 70000 },
+        { categoryName: '通信費', amount: 5000 },
+      ],
+      [rent, phone],
+    );
+    expect(data.total).toEqual({ name: '全体', budget: 125000, spent: 25000, remaining: 100000 });
+    // 住居は固定費だけなので出さない。通信費は固定費だけで予算に届いたうえに使ったので、決めた予算に対して超過で出す
+    expect(data.categories).toEqual([
+      { name: '食費', budget: 30000, spent: 18000, remaining: 12000 },
+      { name: '通信費', budget: 5000, spent: 7500, remaining: -2500 },
+    ]);
+  });
+
+  it('全体の予算が固定費だけで届いたら、決めた予算に対して返し、0 で割らせない', () => {
+    const rent = {
+      amount: 70000,
+      category: '食費',
+      cycle: 'monthly' as const,
+      day: 1,
+      month: 0,
+      active: true,
+      autoRecord: true,
+    };
+    expect(widgetData('2026-12-05', 70000, [], cats, 70000, [], [rent]).total).toEqual({
+      name: '全体',
+      budget: 70000,
+      spent: 70000,
+      remaining: 0,
+    });
+    expect(widgetData('2026-12-05', 70000, [], cats, 60000, [], [rent]).total).toEqual({
+      name: '全体',
+      budget: 60000,
+      spent: 70000,
+      remaining: -10000,
+    });
+    // 払う日がまだの固定費も、支出に足して返す（残りは「予算 − 支出 − これから払う固定費」）
+    expect(widgetData('2026-12-05', 0, [], cats, 60000, [], [{ ...rent, day: 25 }]).total).toEqual({
+      name: '全体',
+      budget: 60000,
+      spent: 70000,
+      remaining: -10000,
+    });
+  });
+
+  it('0円の予算のカテゴリは出さない', () => {
+    const data = widgetData('2026-12-05', 18000, groups, cats, 0, [{ categoryName: '食費', amount: 0 }], []);
+    expect(data.categories).toEqual([]);
+  });
+
   it('月末の日は、月末まで1日', () => {
-    expect(widgetData('2026-12-31', 0, [], cats, 0, []).daysLeft).toBe(1);
+    expect(widgetData('2026-12-31', 0, [], cats, 0, [], []).daysLeft).toBe(1);
   });
 });
 
