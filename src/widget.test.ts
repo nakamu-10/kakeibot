@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { bearerKey, hashWidgetKey, newWidgetKey, widgetData } from './widget';
+
+describe('widgetData', () => {
+  const groups = [
+    { name: '食費', total: 18000 },
+    { name: '娯楽', total: 6500 },
+    { name: '交通費', total: 3000 },
+  ];
+  const cat = (id: number, name: string, sort: number, more: { parentId?: number; saving?: boolean } = {}) => ({
+    id,
+    name,
+    type: 'expense' as const,
+    sort,
+    parentId: more.parentId ?? 0,
+    saving: more.saving ?? false,
+  });
+  const cats = [cat(1, '食費', 1), cat(2, '娯楽', 2), cat(3, '交通費', 3)];
+
+  it('全体とカテゴリの予算・使った額・残りを、カテゴリの並び順に返す', () => {
+    const data = widgetData('2026-12-05', 27500, groups, cats, 50000, [
+      { categoryName: '娯楽', amount: 10000 },
+      { categoryName: '食費', amount: 30000 },
+    ]);
+    expect(data).toEqual({
+      month: '2026-12',
+      daysLeft: 27,
+      total: { name: '全体', budget: 50000, spent: 27500, remaining: 22500 },
+      categories: [
+        { name: '食費', budget: 30000, spent: 18000, remaining: 12000 },
+        { name: '娯楽', budget: 10000, spent: 6500, remaining: 3500 },
+      ],
+    });
+  });
+
+  it('全体の予算がなければ total は null', () => {
+    expect(widgetData('2026-12-05', 27500, groups, cats, 0, []).total).toBeNull();
+  });
+
+  it('まだ使っていないカテゴリは、予算がそのまま残り', () => {
+    const data = widgetData('2026-12-05', 0, [], cats, 0, [{ categoryName: '食費', amount: 30000 }]);
+    expect(data.categories).toEqual([{ name: '食費', budget: 30000, spent: 0, remaining: 30000 }]);
+  });
+
+  it('超えたら残りは負の数', () => {
+    const data = widgetData('2026-12-05', 18000, groups, cats, 0, [{ categoryName: '食費', amount: 15000 }]);
+    expect(data.categories[0].remaining).toBe(-3000);
+  });
+
+  it('予算を付けたあとで子にしたもの・貯金にしたもの・消したものは出さない', () => {
+    const moved = [
+      cat(1, '食費', 1),
+      cat(4, '趣味', 2),
+      cat(2, '娯楽', 1, { parentId: 4 }),
+      cat(5, '投資', 3, { saving: true }),
+    ];
+    const data = widgetData('2026-12-05', 0, [], moved, 0, [
+      { categoryName: '娯楽', amount: 10000 },
+      { categoryName: '投資', amount: 20000 },
+      { categoryName: '消したカテゴリ', amount: 5000 },
+      { categoryName: '食費', amount: 30000 },
+    ]);
+    expect(data.categories.map((c) => c.name)).toEqual(['食費']);
+  });
+
+  it('月末の日は、月末まで1日', () => {
+    expect(widgetData('2026-12-31', 0, [], cats, 0, []).daysLeft).toBe(1);
+  });
+});
+
+describe('ウィジェットのキー', () => {
+  it('URL に入れられる43文字で、毎回ちがう', () => {
+    const a = newWidgetKey();
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(newWidgetKey()).not.toBe(a);
+  });
+
+  it('ハッシュは SHA-256 の16進で、同じキーなら同じ', async () => {
+    const hash = await hashWidgetKey('abc');
+    expect(hash).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(await hashWidgetKey('abc')).toBe(hash);
+  });
+
+  it('Authorization ヘッダーから Bearer のキーを取り出す', () => {
+    expect(bearerKey('Bearer abc_-1')).toBe('abc_-1');
+    expect(bearerKey('bearer abc')).toBe('abc');
+  });
+
+  it('ヘッダーがない・Bearer でない・キーが空なら null', () => {
+    expect(bearerKey(null)).toBeNull();
+    expect(bearerKey('Basic abc')).toBeNull();
+    expect(bearerKey('Bearer ')).toBeNull();
+    expect(bearerKey('abc')).toBeNull();
+  });
+});

@@ -170,6 +170,29 @@ export class Repo {
       .run();
   }
 
+  /** ウィジェットのキーを作り直す。前のキーは使えなくなる（ADR 0020） */
+  async setWidgetKey(userId: string, keyHash: string): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO widget_keys (user_id, key_hash) VALUES (?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET key_hash = excluded.key_hash, created_at = datetime('now')`,
+      )
+      .bind(userId, keyHash)
+      .run();
+  }
+
+  async deleteWidgetKey(userId: string): Promise<void> {
+    await this.db.prepare('DELETE FROM widget_keys WHERE user_id = ?').bind(userId).run();
+  }
+
+  async userIdByWidgetKey(keyHash: string): Promise<string | null> {
+    const r = await this.db
+      .prepare('SELECT user_id FROM widget_keys WHERE key_hash = ?')
+      .bind(keyHash)
+      .first<{ user_id: string }>();
+    return r?.user_id ?? null;
+  }
+
   /** いつもの支払い方法（ADR 0019）。決めていないか、その口座を解約・削除していたら 0 */
   async defaultPaymentAccountId(userId: string, accounts?: Account[]): Promise<number> {
     const [r, list] = await Promise.all([

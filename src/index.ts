@@ -2,6 +2,7 @@ import type { Env } from './types';
 import { verifySignature } from './line';
 import { handleEvent } from './bot';
 import { handleApi } from './api';
+import { handleWidget } from './widget';
 import appHtml from './app.html';
 import shiftHtml from './shift.html';
 import uiCss from './ui.css';
@@ -55,6 +56,7 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/')) return handleApi(req, env, url);
+    if (url.pathname === '/widget/remaining') return handleWidget(req, env);
 
     return new Response('not found', { status: 404 });
   },
