@@ -48,7 +48,12 @@ async function load() {
     return { message: 'キーが使えません。家計簿っとの設定で作り直して、貼り直してください。' };
   }
   if (req.response.statusCode !== 200) return { message: '読み込めませんでした。しばらくして開き直してください。' };
-  return { data: JSON.parse(body) };
+  try {
+    return { data: JSON.parse(body) };
+  } catch {
+    // 公衆 Wi-Fi のログイン画面などは、200 で HTML を返す
+    return { message: '読み込めませんでした。電波のよいところで開き直してください。' };
+  }
 }
 
 function addLine(widget, text, font, textColor) {

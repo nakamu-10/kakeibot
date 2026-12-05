@@ -151,6 +151,12 @@ describe('Scriptable のウィジェット', () => {
     expect(texts(run)).toContain('読み込めませんでした。しばらくして開き直してください。');
   });
 
+  it('200 でも JSON でなければ（公衆 Wi-Fi のログイン画面など）、止まらずに電波を疑うよう知らせる', async () => {
+    const run = await runWidget({ key: 'k', body: '<html>login</html>' });
+    expect(texts(run)).toContain('読み込めませんでした。電波のよいところで開き直してください。');
+    expect(run.url).toBe('https://liff.line.me/2012810933-rTm4Ah4U');
+  });
+
   it('つながらなければ、電波を疑うよう知らせる', async () => {
     const run = await runWidget({ key: 'k', offline: true });
     expect(texts(run)).toContain('読み込めませんでした。電波のよいところで開き直してください。');
