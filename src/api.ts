@@ -9,6 +9,7 @@ import { canSetDefaultPayment, PAYMENT_KINDS, paymentAccounts } from './payment'
 import { undoBatch } from './changes';
 import { groupByParent, orderCategories, parentError, parentName } from './category';
 import { handleShiftApi } from './shift/api';
+import { hashWidgetKey, newWidgetKey } from './widget';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -97,6 +98,17 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       await repo.deleteCategoryBudget(userId, category);
     }
     return json({ ok: true, category, amount });
+  }
+
+  // ウィジェットのキー（ADR 0020）。キーはここで1度だけ返し、ハッシュだけを置く
+  if (method === 'POST' && path === '/widget-key') {
+    const key = newWidgetKey();
+    await repo.setWidgetKey(userId, await hashWidgetKey(key));
+    return json({ key });
+  }
+  if (method === 'DELETE' && path === '/widget-key') {
+    await repo.deleteWidgetKey(userId);
+    return json({ ok: true });
   }
 
   // 固定費・サブスク（画面からの変更は人が見ているので、変更の履歴には残さない。ADR 0012）
