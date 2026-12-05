@@ -105,8 +105,35 @@ describe('widgetData', () => {
       [rent, phone],
     );
     expect(data.total).toEqual({ name: '全体', budget: 125000, spent: 25000, remaining: 100000 });
-    // 住居は固定費だけ。通信費は固定費のほかにも使ったが、割る予算が 0 になるので出さない
-    expect(data.categories).toEqual([{ name: '食費', budget: 30000, spent: 18000, remaining: 12000 }]);
+    // 住居は固定費だけなので出さない。通信費は固定費だけで予算に届いたうえに使ったので、決めた予算に対して超過で出す
+    expect(data.categories).toEqual([
+      { name: '食費', budget: 30000, spent: 18000, remaining: 12000 },
+      { name: '通信費', budget: 5000, spent: 7500, remaining: -2500 },
+    ]);
+  });
+
+  it('全体の予算が固定費だけで届いたら、決めた予算に対して返し、0 で割らせない', () => {
+    const rent = {
+      amount: 70000,
+      category: '食費',
+      cycle: 'monthly' as const,
+      day: 1,
+      month: 0,
+      active: true,
+      autoRecord: true,
+    };
+    expect(widgetData('2026-12-05', 70000, [], cats, 70000, [], [rent]).total).toEqual({
+      name: '全体',
+      budget: 70000,
+      spent: 70000,
+      remaining: 0,
+    });
+    expect(widgetData('2026-12-05', 70000, [], cats, 60000, [], [rent]).total).toEqual({
+      name: '全体',
+      budget: 60000,
+      spent: 70000,
+      remaining: -10000,
+    });
   });
 
   it('0円の予算のカテゴリは出さない', () => {

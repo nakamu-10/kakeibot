@@ -19,18 +19,20 @@ export interface WidgetData {
   categories: Remaining[];
 }
 
-const remaining = (name: string, use: BudgetUse): Remaining => ({
-  name,
-  budget: use.budget,
-  spent: use.spent,
-  remaining: use.budget - use.spent,
-});
+/**
+ * 固定費を除いた予算と支出で返す。貼ってあるスクリプトは予算で割るので、固定費だけで予算に届いたとき
+ * （固定費を除いた予算が 0 以下）は、決めた予算と、固定費も足した支出で返す。残りは同じで、棒とリングはいっぱいになる
+ */
+function remaining(name: string, use: BudgetUse): Remaining {
+  const [budget, spent] = use.budget > 0 ? [use.budget, use.spent] : [use.budget + use.fixed, use.spent + use.fixed];
+  return { name, budget, spent, remaining: budget - spent };
+}
 
 /**
  * 予算を決めたものだけを返す。カテゴリは画面と同じ並び順。
  * 予算は名前で残るので、あとで子にしたものや貯金にしたものは、使った額が数えられないので出さない。
- * 予算と使った額は固定費を除いた額にする（ADR 0021）。貼ってあるスクリプトは予算で割るので、
- * 固定費を除いた予算が 0 以下のカテゴリ（0円の予算・固定費だけで届いたもの）は出さない
+ * 予算と使った額は固定費を除いた額にする（ADR 0021）。固定費だけで予算に届き、ほかに使っていないカテゴリと、
+ * 0円の予算（スクリプトが 0 で割る）は出さない
  */
 export function widgetData(
   today: string,
@@ -47,10 +49,10 @@ export function widgetData(
   const budgeted = orderCategories(cats).flatMap((c) => {
     const isTop = c.parentId === 0 || !ids.has(c.parentId);
     const cb = categoryBudgets.find((b) => b.categoryName === c.name);
-    if (!isTop || c.type !== 'expense' || c.saving || !cb) return [];
+    if (!isTop || c.type !== 'expense' || c.saving || !cb || cb.amount <= 0) return [];
     const spent = groups.find((g) => g.name === c.name)?.total ?? 0;
     const use = budgetUse(spent, cb.amount, fixed.byGroup.get(c.name), true);
-    return use && use.budget > 0 ? [remaining(c.name, use)] : [];
+    return use ? [remaining(c.name, use)] : [];
   });
   const total = budget ? budgetUse(expense, budget, fixed.all) : null;
   return {
