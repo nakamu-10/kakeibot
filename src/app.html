@@ -922,7 +922,7 @@
         if (!projected && !o?.missing) return;
         const missing = {
           salary: 'シフトのカレンダーを読めなかったので、給料の予定は入っていません。',
-          all: '入る予定を読めなかったので、給料と仕送りは入っていません。',
+          all: '入る予定を読めなかったので、見込みに入っていません。',
         };
         if (!projected) {
           $('s-outlook').textContent = missing[o.missing];

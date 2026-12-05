@@ -38,7 +38,7 @@ export function monthOutlook(
   };
 }
 
-/** 見込みから抜けているもの。salary：カレンダーが読めず給料がない。all：給料も仕送りもない */
+/** 見込みから抜けているもの。salary：カレンダーが読めず給料がない。all：入る予定を読めなかった */
 type Missing = 'salary' | 'all' | null;
 
 interface IncomingReport {
@@ -55,8 +55,10 @@ export async function loadIncoming(
   usesShiftIncome: () => Promise<boolean>,
   loadReport: () => Promise<IncomingReport>,
 ): Promise<{ items: IncomingPay[]; missing: Missing }> {
+  // 使っているかが分からなければ、使っていない人に「読めなかった」と出さないよう、知らせない
+  const uses = await usesShiftIncome().catch(() => false);
+  if (!uses) return { items: [], missing: null };
   try {
-    if (!(await usesShiftIncome())) return { items: [], missing: null };
     const report = await loadReport();
     // カレンダーをまだ貼っていないのは失敗ではないので、知らせない
     const missing = report.hasCalendar && report.errors.length > 0 ? 'salary' : null;

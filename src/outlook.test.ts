@@ -67,7 +67,15 @@ describe('loadIncoming', () => {
     expect(r.missing).toBeNull();
   });
 
-  it('読み込みに失敗したら、給料も仕送りも抜けていると返す', async () => {
+  it('使っているかを確かめられなければ、知らせない', async () => {
+    const r = await loadIncoming(
+      () => Promise.reject(new Error('D1 down')),
+      () => Promise.resolve(report),
+    );
+    expect(r).toEqual({ items: [], missing: null });
+  });
+
+  it('読み込みに失敗したら、入る予定が抜けていると返す', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const r = await loadIncoming(
       () => Promise.resolve(true),
