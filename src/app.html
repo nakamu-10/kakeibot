@@ -913,7 +913,8 @@
       function renderBalance() {
         const now = data.income - data.expense;
         const o = data.outlook;
-        const projected = o && (o.incomeLeft || o.fixedLeft);
+        // カレンダーが読めなかったときは、給料が抜けていると分かるように内訳を出す
+        const projected = o && (o.incomeLeft || o.fixedLeft || o.calendarError);
         const balance = projected ? o.balance : now;
         $('s-balance-label').textContent = projected ? '月末の見込み' : '収支';
         $('s-balance').textContent = signedYen(balance);

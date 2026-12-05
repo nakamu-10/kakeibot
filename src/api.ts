@@ -16,15 +16,20 @@ import { monthOutlook } from './outlook';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** 今月に入る給料と仕送り。読めなくてもホームは出したいので、失敗したら null */
+/**
+ * 今月に入る給料と仕送り。シフト収入を使っていなければ、カレンダーも祝日も読まない。
+ * 読めなくてもホームと固定費の見込みは出したいので、失敗したら予定なしとして calendarError を立てる
+ */
 async function incomingThisMonth(env: Env, repo: Repo, userId: string, month: string) {
   try {
+    const [jobs, allowances] = await Promise.all([repo.shiftJobs(userId), repo.allowances(userId)]);
+    if (!jobs.length && !allowances.length) return { items: [], calendarError: false };
     const [y, m] = month.split('-').map(Number);
     const report = await loadReport(env, repo, userId, y, m, Date.now());
     return { items: report.incoming, calendarError: report.errors.length > 0 };
   } catch (e) {
     console.error('outlook incoming failed', e instanceof Error ? e.message : e);
-    return null;
+    return { items: [], calendarError: true };
   }
 }
 
