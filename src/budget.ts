@@ -14,6 +14,7 @@ type Spending = Pick<Entry, 'type' | 'category' | 'amount'>;
 export function budgetLine(spent: number, budget: number, name = '', fixed = 0): string {
   const prefix = name ? `${name}の` : '';
   const scope = fixed ? '固定費を除いて' : '';
+  if (budget <= 0) return `${prefix}予算を ${yen(spent - budget)} 超えています（固定費だけで予算に届いています）`;
   if (spent > budget) {
     // 切り捨てると ¥1 超えただけでも「100% 使用」になり、超えたように見えない
     const over = Math.ceil((spent * 100) / budget);
@@ -33,11 +34,13 @@ const NO_FIXED: MonthFixed = { total: 0, paid: 0 };
 
 /**
  * その月に払う固定費を、全体と親カテゴリごとに足す（ADR 0021）。
- * 払う日が今日までのものは記録されたとみなす。自動の記録は朝8時なので、今日の分を「まだ」にすると
- * 記録のあと夜まで二重に引いてしまう。貯金・投資のカテゴリのものは支出ではないので数えない
+ * 自動で記録するものだけを数え、払う日が今日までなら記録されたとみなす。自動の記録は朝8時なので、
+ * 今日の分を「まだ」にすると記録のあと夜まで二重に引いてしまう。
+ * 手で記録するものは、いつ記録されるか分からないので、ふつうの支出として扱う。
+ * 貯金・投資のカテゴリのものは支出ではないので数えない
  */
 export function monthFixed(
-  list: Pick<FixedCost, 'amount' | 'category' | 'cycle' | 'day' | 'month' | 'active'>[],
+  list: Pick<FixedCost, 'amount' | 'category' | 'cycle' | 'day' | 'month' | 'active' | 'autoRecord'>[],
   month: string,
   today: string,
   cats: Pick<Category, 'id' | 'name' | 'type' | 'parentId' | 'saving'>[],
@@ -46,7 +49,7 @@ export function monthFixed(
   const all = { ...NO_FIXED };
   const byGroup = new Map<string, MonthFixed>();
   for (const f of list) {
-    if (!f.active || saving.has(f.category)) continue;
+    if (!f.active || !f.autoRecord || saving.has(f.category)) continue;
     if (f.cycle === 'yearly' && f.month !== Number(month.slice(5, 7))) continue;
     const payDate = `${month}-${String(Math.min(f.day, daysInMonth(month))).padStart(2, '0')}`;
     const paid = payDate <= today ? f.amount : 0;
@@ -77,16 +80,17 @@ interface BudgetInput {
 
 /**
  * 予算の残りの行と、8割などの警告。固定費は予算から先に引く。まだ払っていない分も引いておく。
- * 固定費だけで予算に届くもの（家賃だけの「住居」など）は、残りを見ても使い方を変えられないので出さない
+ * 固定費だけで予算に届き、ほかに使っていないカテゴリ（家賃だけの「住居」など）は、
+ * 残りを見ても使い方を変えられないので出さない
  */
 export function budgetReport(input: BudgetInput): { line: string | null; alert: string | null } {
   const { spent, added, today, name = '', warn } = input;
   const fixed = input.fixed ?? NO_FIXED;
   const budget = input.budget - fixed.total;
-  if (budget <= 0) return { line: null, alert: null };
-  // 固定費を手で記録し忘れていると、払ったはずの額が支出に入っておらず、負になる
+  // 自動の記録を手で消したり減らしたりすると、払ったはずの額が支出に入っておらず、負になる
   const after = Math.max(0, spent - fixed.paid);
   const before = Math.max(0, spent - added - fixed.paid);
+  if (name && budget <= 0 && after === 0) return { line: null, alert: null };
   return {
     line: budgetLine(after, budget, name, fixed.total),
     alert: warn ? budgetAlert(before, after, budget, today, name, fixed.total) : null,

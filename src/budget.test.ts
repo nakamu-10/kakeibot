@@ -157,6 +157,7 @@ describe('monthFixed', () => {
     cycle: 'monthly' as const,
     month: 0,
     active: true,
+    autoRecord: true,
     ...more,
   });
 
@@ -194,6 +195,11 @@ describe('monthFixed', () => {
       '2026-12-05',
       cats,
     );
+    expect(r.all).toEqual({ total: 0, paid: 0 });
+  });
+
+  it('手で記録する固定費は数えない', () => {
+    const r = monthFixed([fixed('住居', 70000, 27, { autoRecord: false })], '2026-12', '2026-12-28', cats);
     expect(r.all).toEqual({ total: 0, paid: 0 });
   });
 
@@ -271,7 +277,33 @@ describe('budgetReport', () => {
     expect(r.alert).toContain('今月の支出（固定費を除く）が予算の8割を超えました');
   });
 
-  it('記録し忘れた固定費があっても、使った額を負にしない', () => {
+  it('固定費のほかにも使ったカテゴリは、固定費だけで予算に届いても超えた額を出す', () => {
+    const r = budgetReport({
+      spent: 10000,
+      added: 3000,
+      budget: 7000,
+      fixed: { total: 7000, paid: 7000 },
+      today,
+      name: '通信費',
+      warn: true,
+    });
+    expect(r.line).toBe('通信費の予算を ¥3,000 超えています（固定費だけで予算に届いています）');
+    expect(r.alert).toBe('通信費（固定費を除く）が予算を超えています。超えた額は ¥3,000 です。');
+  });
+
+  it('全体の予算は、固定費だけで届いても隠さない', () => {
+    const r = budgetReport({
+      spent: 70000,
+      added: 0,
+      budget: 60000,
+      fixed: { total: 70000, paid: 70000 },
+      today,
+      warn: false,
+    });
+    expect(r.line).toBe('予算を ¥10,000 超えています（固定費だけで予算に届いています）');
+  });
+
+  it('記録を消した固定費があっても、使った額を負にしない', () => {
     const r = budgetReport({
       spent: 1000,
       added: 1000,
