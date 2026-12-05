@@ -171,6 +171,11 @@
       .month-row .amount {
         font-weight: 700;
       }
+      .month-row .caption {
+        margin-right: 6px;
+        font-size: 13px;
+        color: var(--sub);
+      }
 
       /* ---------- カテゴリと日付のボタン ---------- */
       .chips {
@@ -973,7 +978,7 @@
             const parts = [`支出 ${yen(t.expense)}`, `収入 ${yen(t.income)}`];
             if (t.saving) parts.push(`貯金 ${yen(t.saving)}`);
             return `<div class="month-row">
-          <div class="top"><span>${label}</span><span class="num amount ${balance < 0 ? 'expense' : ''}">${yen(balance)}</span></div>
+          <div class="top"><span>${label}</span><span><span class="caption">収支</span><span class="num amount ${balance < 0 ? 'expense' : ''}">${yen(balance)}</span></span></div>
           <div class="meta">${parts.map((x) => `<span class="num">${x}</span>`).join('')}</div>
         </div>`;
           })
