@@ -209,7 +209,7 @@ function renderWide(data) {
     left.addSpacer(4);
     addLine(left, yen(remaining), Font.boldRoundedSystemFont(16), remaining < 0 ? RED : GREEN);
     addLine(left, `予算 ${yen(budget)}`, Font.systemFont(10), SUB);
-    body.addSpacer(14);
+    body.addSpacer(24);
   }
   const right = body.addStack();
   right.layoutVertically();
