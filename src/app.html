@@ -886,7 +886,7 @@
           options: baseOpts({ x: { ticks: { maxTicksLimit: 8 } } }),
         });
 
-        // 支出に占める割合：上に1本の帯、下にカテゴリごとの割合と金額
+        // 上の1本の帯で支出に占める割合を見せ、下にカテゴリごとの金額と棒を並べる
         const total = data.expense || 1;
         const pct = (v) => Math.round((v / total) * 100);
         const catBudgets = data.categoryBudgets || [];
@@ -896,15 +896,20 @@
               .join('')}</div>` +
             data.groups
               .map((g, i) => {
-                const cb = catBudgets.find((b) => b.categoryName === g.name);
-                const rate = cb && cb.amount > 0 ? g.total / cb.amount : 0;
+                // 0円の予算は割合が出せないので、予算がないものとして扱う
+                const cb = catBudgets.find((b) => b.categoryName === g.name && b.amount > 0);
+                const rate = cb ? g.total / cb.amount : 0;
                 const budgetHtml = cb
                   ? `<div class="cat-budget-sub ${rate > 1 ? 'expense' : ''}">予算 ${yen(cb.amount)} のうち ${Math.round(rate * 100)}%（${rate > 1 ? `${yen(g.total - cb.amount)} 超過` : `残り ${yen(cb.amount - g.total)}`}）</div>`
                   : '';
+                // 予算があれば、棒は下の文と同じく予算の使い具合にする。色も全体の予算の棒にそろえ、割合の棒と見分ける
+                const meter = cb
+                  ? `<div class="meter ${rate > 1 ? 'over' : ''}"><div style="width:${Math.min(100, rate * 100)}%"></div></div>`
+                  : `<div class="meter"><div style="width:${pct(g.total)}%;background:${color(i)}"></div></div>`;
                 return `<div class="cat-row">
           <div class="top"><span><span class="dot" style="background:${color(i)}"></span>${esc(g.name)}</span>
-            <span class="share num">${pct(g.total)}%</span><span class="num">${yen(g.total)}</span></div>
-          <div class="meter"><div style="width:${pct(g.total)}%;background:${color(i)}"></div></div>
+            <span class="num">${yen(g.total)}</span></div>
+          ${meter}
           ${budgetHtml}
           ${g.children.map((c) => `<div class="child"><span>${esc(c.name)}</span><span class="num">${yen(c.amount)}</span></div>`).join('')}
         </div>`;
