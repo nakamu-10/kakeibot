@@ -1,6 +1,8 @@
 import type { Category, Env } from './types';
 import { Repo } from './db';
 import { groupByParent, orderCategories } from './category';
+import { budgetUse, monthFixed, type BudgetUse } from './budget';
+import type { FixedCost } from './fixed';
 import { daysInMonth, monthOf, todayJST } from './util';
 
 interface Remaining {
@@ -17,16 +19,18 @@ export interface WidgetData {
   categories: Remaining[];
 }
 
-const remaining = (name: string, budget: number, spent: number): Remaining => ({
+const remaining = (name: string, use: BudgetUse): Remaining => ({
   name,
-  budget,
-  spent,
-  remaining: budget - spent,
+  budget: use.budget,
+  spent: use.spent,
+  remaining: use.budget - use.spent,
 });
 
 /**
  * 予算を決めたものだけを返す。カテゴリは画面と同じ並び順。
- * 予算は名前で残るので、あとで子にしたものや貯金にしたものは、使った額が数えられないので出さない
+ * 予算は名前で残るので、あとで子にしたものや貯金にしたものは、使った額が数えられないので出さない。
+ * 予算と使った額は固定費を除いた額にする（ADR 0021）。貼ってあるスクリプトは予算で割るので、
+ * 固定費を除いた予算が 0 以下のカテゴリ（0円の予算・固定費だけで届いたもの）は出さない
  */
 export function widgetData(
   today: string,
@@ -35,19 +39,24 @@ export function widgetData(
   cats: Pick<Category, 'id' | 'name' | 'type' | 'sort' | 'parentId' | 'saving'>[],
   budget: number,
   categoryBudgets: { categoryName: string; amount: number }[],
+  fixedCosts: Pick<FixedCost, 'amount' | 'category' | 'cycle' | 'day' | 'month' | 'active' | 'autoRecord'>[],
 ): WidgetData {
   const month = monthOf(today);
+  const fixed = monthFixed(fixedCosts, month, today, cats);
   const ids = new Set(cats.map((c) => c.id));
   const budgeted = orderCategories(cats).flatMap((c) => {
     const isTop = c.parentId === 0 || !ids.has(c.parentId);
     const cb = categoryBudgets.find((b) => b.categoryName === c.name);
     if (!isTop || c.type !== 'expense' || c.saving || !cb) return [];
-    return [remaining(c.name, cb.amount, groups.find((g) => g.name === c.name)?.total ?? 0)];
+    const spent = groups.find((g) => g.name === c.name)?.total ?? 0;
+    const use = budgetUse(spent, cb.amount, fixed.byGroup.get(c.name), true);
+    return use && use.budget > 0 ? [remaining(c.name, use)] : [];
   });
+  const total = budget ? budgetUse(expense, budget, fixed.all) : null;
   return {
     month,
     daysLeft: daysInMonth(month) - Number(today.slice(8, 10)) + 1,
-    total: budget ? remaining('全体', budget, expense) : null,
+    total: total ? remaining('全体', total) : null,
     categories: budgeted,
   };
 }
@@ -82,13 +91,16 @@ export async function handleWidget(req: Request, env: Env): Promise<Response> {
   if (!userId) return widgetJson({ error: 'unauthorized' }, 401);
 
   const today = todayJST();
-  const [s, budget, cats, catBudgets] = await Promise.all([
+  const [s, budget, cats, catBudgets, fixedCosts] = await Promise.all([
     repo.monthSummary(userId, monthOf(today)),
     repo.budget(userId),
     repo.categories(userId),
     repo.categoryBudgets(userId),
+    repo.fixedCosts(userId),
   ]);
-  return widgetJson(widgetData(today, s.expense, groupByParent(s.byCategory, cats), cats, budget, catBudgets));
+  return widgetJson(
+    widgetData(today, s.expense, groupByParent(s.byCategory, cats), cats, budget, catBudgets, fixedCosts),
+  );
 }
 
 // ウィジェットは数分おきに読みに来る。途中の経路に残りの額を残さない
