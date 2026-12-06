@@ -45,6 +45,10 @@ describe('WEEKLY_REPORT_URL', () => {
     expect(WEEKLY_REPORT_URL.test('https://claude.ai/a b')).toBe(false);
     expect(WEEKLY_REPORT_URL.test('https://claude.ai/a\nhttps://example.com')).toBe(false);
     expect(WEEKLY_REPORT_URL.test('https://claude.ai/ふりかえり')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/a"b')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/a<b>')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/a{b}|c')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/artifact/x?a=1&b=%E3%81%82#top')).toBe(true);
   });
 });
 
@@ -53,6 +57,12 @@ describe('weeklyReportInput', () => {
 
   it('文の前後の空白を落とす', () => {
     expect(weeklyReportInput.parse({ body: '  今週のまとめ\n', url }).body).toBe('今週のまとめ');
+  });
+
+  it('URL は1000文字ちょうどまで通す', () => {
+    const long = url + 'x'.repeat(1000 - url.length);
+    expect(weeklyReportInput.safeParse({ body: 'a', url: long }).success).toBe(true);
+    expect(weeklyReportInput.safeParse({ body: 'a', url: long + 'x' }).success).toBe(false);
   });
 
   it('空白だけの文と、1000文字をこえる URL は通さない', () => {
