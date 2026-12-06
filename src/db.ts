@@ -830,10 +830,12 @@ export class Repo {
       .run();
   }
 
+  /** 送れなかったものは毎晩送り直すが、1週間より古いものは次の週のふりかえりに任せて送らない */
   async weeklyReportsToPush(): Promise<WeeklyReport[]> {
     const r = await this.db
       .prepare(
-        'SELECT user_id AS userId, body, url, created_at AS createdAt FROM weekly_reports WHERE pushed_at IS NULL',
+        `SELECT user_id AS userId, body, url, created_at AS createdAt FROM weekly_reports
+         WHERE pushed_at IS NULL AND created_at >= datetime('now', '-7 days')`,
       )
       .all<WeeklyReport>();
     return r.results;
