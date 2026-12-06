@@ -21,7 +21,7 @@ export interface WidgetData {
 
 /**
  * 固定費を除いた予算と支出で返す。貼ってあるスクリプトは予算で割るので、固定費だけで予算に届いたとき
- * （固定費を除いた予算が 0 以下）は、決めた予算と、固定費も足した支出で返す。残りは同じで、棒とリングはいっぱいになる
+ * （固定費を除いた予算が 0 以下）は、決めた予算と、固定費も足した支出で返す。残りは同じで、超えていれば棒とリングは赤でいっぱいになる
  */
 function remaining(name: string, use: BudgetUse): Remaining {
   const [budget, spent] = use.budget > 0 ? [use.budget, use.spent] : [use.budget + use.fixed, use.spent + use.fixed];

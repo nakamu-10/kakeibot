@@ -264,6 +264,13 @@ describe('Scriptable のウィジェット', () => {
     ]);
   });
 
+  it('残りがちょうど ¥0 なら、額と割合を緑にしない', async () => {
+    const total = { name: '全体', budget: 50000, spent: 50000, remaining: 0 };
+    const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
+    const zero = run.lines.filter((l) => l.text === '¥0' || l.text === '0%');
+    expect(zero.map((l) => l.textColor?.hex)).toEqual(['#1a1d21', '#1a1d21']);
+  });
+
   it('中の大きさで全体の予算を超えたら、リングを赤くして「超過」と出す', async () => {
     const total = { name: '全体', budget: 50000, spent: 52000, remaining: -2000 };
     const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });

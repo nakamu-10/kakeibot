@@ -20,7 +20,8 @@ const yen = (n) => '¥' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 // 残りは緑、超えたら赤で「超過」と書く。リングと棒も残りの割合にする（ADR 0023）
 const leftText = ({ spent, budget }) => (spent > budget ? `${yen(spent - budget)} 超過` : yen(budget - spent));
-const leftColor = ({ spent, budget }) => (spent > budget ? RED : GREEN);
+// 残りがちょうど ¥0 のときは、よい知らせではないので緑にしない
+const leftColor = ({ spent, budget }) => (spent > budget ? RED : spent < budget ? GREEN : INK);
 
 /**
  * 残りの割合（%）。トークや家計簿っとの画面の「…% 使用」と足して 100 になるよう、使った割合を切り捨ててから引く。
