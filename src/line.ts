@@ -36,8 +36,8 @@ export async function reply(env: Env, replyToken: string, messages: LineMessage[
   if (!res.ok) console.error('reply failed', res.status, await res.text());
 }
 
-/** こちらから送る（給料日の通知など）。無料プランは月に送れる通数に上限がある */
-export async function push(env: Env, to: string, messages: LineMessage[]): Promise<void> {
+/** こちらから送る（給料日の通知など）。無料プランは月に送れる通数に上限がある。送れたかを返す */
+export async function push(env: Env, to: string, messages: LineMessage[]): Promise<boolean> {
   const res = await fetch(`${API}/message/push`, {
     method: 'POST',
     headers: {
@@ -47,6 +47,7 @@ export async function push(env: Env, to: string, messages: LineMessage[]): Promi
     body: JSON.stringify({ to, messages: messages.slice(0, 5) }),
   });
   if (!res.ok) console.error('push failed', res.status, await res.text());
+  return res.ok;
 }
 
 /** LIFF のURL。path は '/shift' など */

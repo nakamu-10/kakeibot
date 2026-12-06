@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { balanceRemindText, weeklyReportMessage } from './remind';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { push } from './line';
+import { balanceRemindText, runWeeklyReports, weeklyReportMessage } from './remind';
+import type { Env } from './types';
 import { jstDayStartUtc } from './util';
+
+const repo = vi.hoisted(() => ({ weeklyReportsToPush: vi.fn(), markWeeklyReportPushed: vi.fn() }));
+vi.mock('./db', () => ({ Repo: vi.fn(() => repo) }));
+vi.mock('./line', async (original) => ({ ...(await original<typeof import('./line')>()), push: vi.fn() }));
 
 describe('jstDayStartUtc', () => {
   it('日本時間の0時は、UTC では前の日の15時', () => {
@@ -25,5 +31,32 @@ describe('weeklyReportMessage', () => {
       text: `今週は ¥42,151 でした。\n\n${url}`,
       quickReply: { items: [{ type: 'action', action: { type: 'uri', label: 'ふりかえりを開く', uri: url } }] },
     });
+  });
+});
+
+describe('runWeeklyReports', () => {
+  const report = {
+    userId: 'U1',
+    body: '今週のまとめ',
+    url: 'https://claude.ai/artifact/abc',
+    createdAt: '2026-12-06 11:05:00',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    repo.weeklyReportsToPush.mockResolvedValue([report]);
+  });
+
+  it('送れたら、送った印を付ける', async () => {
+    vi.mocked(push).mockResolvedValue(true);
+    await runWeeklyReports({} as Env);
+    expect(push).toHaveBeenCalledWith({}, 'U1', [weeklyReportMessage(report)]);
+    expect(repo.markWeeklyReportPushed).toHaveBeenCalledWith(report);
+  });
+
+  it('送れなかったら印を付けず、次の夜にもう一度送る', async () => {
+    vi.mocked(push).mockResolvedValue(false);
+    await runWeeklyReports({} as Env);
+    expect(repo.markWeeklyReportPushed).not.toHaveBeenCalled();
   });
 });
