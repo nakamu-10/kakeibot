@@ -167,7 +167,7 @@ async function runWidget(opts: {
 const texts = (run: Run) => run.lines.map((l) => l.text);
 
 describe('Scriptable のウィジェット', () => {
-  it('全体の残りを大きく出し、カテゴリは3行まで。超えたカテゴリは赤', async () => {
+  it('全体の残りを緑で大きく出し、カテゴリは3行まで。超えたカテゴリは赤で「超過」と書く', async () => {
     const run = await runWidget({ key: 'k' });
     expect(run.auth).toBe('Bearer k');
     expect(texts(run)).toEqual([
@@ -175,10 +175,16 @@ describe('Scriptable のウィジェット', () => {
       '¥22,500',
       expect.stringMatching(/^予算 ¥50,000・\d{1,2}:\d{2} 時点$/),
       '食費 ¥12,000',
-      '娯楽 -¥1,500',
+      '娯楽 ¥1,500 超過',
       '交通費 ¥5,000',
     ]);
-    expect(run.lines[4].textColor?.hex).toBe('#e5484d');
+    expect(run.lines.slice(1).map((l) => l.textColor?.hex)).toEqual([
+      '#06b860',
+      '#6b7280',
+      '#06b860',
+      '#e5484d',
+      '#06b860',
+    ]);
     expect(run.url).toBe('https://liff.line.me/2012810933-rTm4Ah4U');
   });
 
@@ -229,18 +235,18 @@ describe('Scriptable のウィジェット', () => {
     expect(texts(run)).toContain('Scriptable でこのスクリプトを開いて、キーを貼ってください。');
   });
 
-  it('中の大きさでは、全体とカテゴリの使った割合を、リングと棒にする', async () => {
+  it('中の大きさでは、全体とカテゴリの残りの割合を、リングと棒にする', async () => {
     const run = await runWidget({ key: 'k', family: 'medium' });
     expect(texts(run)).toEqual([
       expect.stringMatching(/^12月の残り・あと27日・\d{1,2}:\d{2} 時点$/),
-      '55%',
-      '使用',
+      '45%',
+      '残り',
       '¥22,500',
       '予算 ¥50,000',
       '食費',
       '¥12,000',
       '娯楽',
-      '-¥1,500',
+      '¥1,500 超過',
       '交通費',
       '¥5,000',
       '日用品',
@@ -248,30 +254,39 @@ describe('Scriptable のウィジェット', () => {
     ]);
     const ring = run.boxes.find((b) => b.backgroundImage);
     expect(ring?.backgroundImage?.strokes).toEqual(['#8e8e93', '#22b35e']);
-    // 棒の中身：食費は6割、娯楽は超えたので全部を赤、交通費は使っていないので中身なし、日用品は2割
+    // 棒の中身：食費は4割、娯楽は超えたので全部を赤、交通費は使っていないので全部、日用品は8割
     const fills = run.boxes.filter((b) => b.parent?.size?.height === 5);
     expect(fills.map((b) => [b.size?.width, b.backgroundColor?.hex])).toEqual([
-      [101, '#06b860'],
+      [67, '#06b860'],
       [168, '#e5484d'],
-      [34, '#06b860'],
+      [168, '#06b860'],
+      [134, '#06b860'],
     ]);
+  });
+
+  it('残りがちょうど ¥0 なら、額と割合を緑にしない', async () => {
+    const total = { name: '全体', budget: 50000, spent: 50000, remaining: 0 };
+    const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
+    const zero = run.lines.filter((l) => l.text === '¥0' || l.text === '0%');
+    expect(zero.map((l) => l.textColor?.hex)).toEqual(['#1a1d21', '#1a1d21']);
   });
 
   it('中の大きさで全体の予算を超えたら、リングを赤くして「超過」と出す', async () => {
     const total = { name: '全体', budget: 50000, spent: 52000, remaining: -2000 };
     const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
     expect(texts(run)).toContain('超過');
-    expect(texts(run)).not.toContain('使用');
+    expect(texts(run)).toContain('¥2,000 超過');
+    expect(texts(run)).not.toContain('残り');
     expect(run.boxes.find((b) => b.backgroundImage)?.backgroundImage?.strokes).toEqual(['#8e8e93', '#ef4444']);
   });
 
-  it('リングの割合は、トークと同じく切り捨てる。少しだけ使ったときは 0% になる', async () => {
+  it('リングの割合は、トークの「…% 使用」と足して100になる。少しだけ使ったときは 100% のまま', async () => {
     const total = { name: '全体', budget: 1000, spent: 796, remaining: 204 };
     const run = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total }) });
-    expect(texts(run)).toContain('79%');
+    expect(texts(run)).toContain('21%');
     const little = { name: '全体', budget: 50000, spent: 100, remaining: 49900 };
     const run2 = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: little }) });
-    expect(texts(run2)).toContain('0%');
+    expect(texts(run2)).toContain('100%');
   });
 
   it('中の大きさで全体の予算がなければ、リングを出さずに棒を広げる', async () => {
@@ -297,19 +312,19 @@ describe('Scriptable のウィジェット', () => {
     expect(texts(run).filter((t) => /^c\d$/.test(t))).toHaveLength(rows);
   });
 
-  it('リングの割合は、少しでも残っていれば100%と出さず、返金で使った額が負なら0%と出す', async () => {
+  it('リングの割合は、少しでも残っていれば0%と出さず、返金で使った額が負なら100%と出す', async () => {
     const tiny = { name: '全体', budget: 50000, spent: 49990, remaining: 10 };
     const extra = { name: '全体', budget: 50000, spent: -1000, remaining: 51000 };
     const a = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: tiny }) });
     const b = await runWidget({ key: 'k', family: 'medium', body: JSON.stringify({ ...OK, total: extra }) });
-    expect(texts(a)).toContain('99%');
-    expect(texts(b)).toContain('0%');
+    expect(texts(a)).toContain('1%');
+    expect(texts(b)).toContain('100%');
   });
 
   it('アプリで開いたときの見本は、グラフの入る中の大きさで出す', async () => {
     const run = await runWidget({ key: 'k', inApp: true, typed: 'k' });
     expect(run.presented).toBe(true);
-    expect(texts(run)).toContain('55%');
+    expect(texts(run)).toContain('45%');
   });
 
   it('アプリで開くと、貼ったキーを前後の空白を除いてしまい、見本を出す', async () => {
