@@ -279,7 +279,8 @@ export function createServer(env: McpEnv, userId: string): McpServer {
       title: '週のふりかえりを LINE に送る',
       description:
         '週のふりかえりの文と、そのページの URL を置く。その日の夜9時（日本時間）に、家計簿のトークへ LINE で届く。' +
-        '9時を過ぎて置いたものは、次の日の夜9時に届く。前に置いてまだ届いていないものは置き換わる。',
+        '9時を過ぎて置いたものは、次の日の夜9時に届く。前に置いてまだ届いていないものは置き換わる。' +
+        'トークで「ふりかえり」と送ると、最後に置いたものがいつでも返る。',
       inputSchema: z.object({
         body: z.string().trim().min(1).max(2000).describe('トークに出す文。数行の短いまとめにする'),
         url: z
