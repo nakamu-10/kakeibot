@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceRemindText, weeklyReportMessage } from './remind';
+import { balanceRemindText, NO_WEEKLY_REPORT_TEXT, weeklyReportMessage, weeklyReportReply } from './remind';
 import { jstDayStartUtc } from './util';
 
 describe('jstDayStartUtc', () => {
@@ -25,5 +25,16 @@ describe('weeklyReportMessage', () => {
       text: `今週は ¥42,151 でした。\n\n${url}`,
       quickReply: { items: [{ type: 'action', action: { type: 'uri', label: 'ふりかえりを開く', uri: url } }] },
     });
+  });
+});
+
+describe('weeklyReportReply', () => {
+  it('届いたものがあれば、送ったときと同じ吹き出しを返す', () => {
+    const report = { body: '今週は ¥42,151 でした。', url: 'https://claude.ai/artifact/abc' };
+    expect(weeklyReportReply(report)).toEqual(weeklyReportMessage(report));
+  });
+
+  it('まだなければ、届き方を伝える', () => {
+    expect(weeklyReportReply(null)).toEqual({ type: 'text', text: NO_WEEKLY_REPORT_TEXT });
   });
 });

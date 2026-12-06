@@ -21,6 +21,7 @@ import { loadReport } from './shift/report';
 import { incomingText } from './shift/text';
 import { monthOf, normalize, shiftMonth, signedYen, todayJST, yen } from './util';
 import { choosePayment, paymentNote, type PaymentContext } from './payment';
+import { weeklyReportReply } from './remind';
 
 interface LineEvent {
   type: string;
@@ -45,7 +46,8 @@ const HELP = `使い方
 ・カテゴリ … カテゴリ一覧
 ・グラフ … グラフ・設定画面を開く
 ・収入 … シフト収入の今月の入金予定
-・通知オン / 通知オフ … 記録していない日の夜9時に知らせる`;
+・通知オン / 通知オフ … 記録していない日の夜9時に知らせる
+・ふりかえり … AI が作った最新の週のふりかえりを表示`;
 
 export async function handleEvent(env: Env, ev: LineEvent): Promise<void> {
   const userId = ev.source.userId;
@@ -118,6 +120,9 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
   if (/^(グラフ|アプリ|設定|家計簿)$/.test(t)) {
     // PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる
     return reply(env, replyToken, [text(`グラフ・履歴・設定はこちら\n${liffUrl(env)}`)]);
+  }
+  if (/^(ふりかえり|振り返り|週次|週次チェック)$/.test(t)) {
+    return reply(env, replyToken, [weeklyReportReply(await repo.weeklyReport(userId))]);
   }
   if (/^(取り?消し?す?|取消|undo)$/i.test(t)) {
     const last = await repo.lastEntry(userId);

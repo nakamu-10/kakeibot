@@ -39,6 +39,14 @@ export function weeklyReportMessage(report: Pick<WeeklyReport, 'body' | 'url'>):
   return text(`${report.body}\n\n${report.url}`, [qrUri('ふりかえりを開く', report.url)]);
 }
 
+export const NO_WEEKLY_REPORT_TEXT =
+  'まだ週のふりかえりが届いていません。AI がふりかえりを作ると、その日の夜9時にここへ届きます。';
+
+/** トークの「ふりかえり」への返信。届いたものがなければ、届き方を伝える */
+export function weeklyReportReply(report: Pick<WeeklyReport, 'body' | 'url'> | null): LineMessage {
+  return report ? weeklyReportMessage(report) : text(NO_WEEKLY_REPORT_TEXT);
+}
+
 /** AI が置いた、まだ送っていない週のふりかえりを送る（記録忘れ通知と同じ Cron） */
 export async function runWeeklyReports(env: Env): Promise<void> {
   const repo = new Repo(env.DB);
