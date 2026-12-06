@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { McpEnv } from './env';
 import { callsWriteTool } from './scopes';
-import { createServer, WEEKLY_REPORT_URL } from './tools';
+import { createServer, WEEKLY_REPORT_URL, weeklyReportInput } from './tools';
 
 // 登録されたツールの名前と annotations を集める（DB には触らない）
 function registeredTools() {
@@ -44,5 +44,19 @@ describe('WEEKLY_REPORT_URL', () => {
     expect(WEEKLY_REPORT_URL.test('https://claude.ai/')).toBe(false);
     expect(WEEKLY_REPORT_URL.test('https://claude.ai/a b')).toBe(false);
     expect(WEEKLY_REPORT_URL.test('https://claude.ai/a\nhttps://example.com')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/ふりかえり')).toBe(false);
+  });
+});
+
+describe('weeklyReportInput', () => {
+  const url = 'https://claude.ai/artifact/abc';
+
+  it('文の前後の空白を落とす', () => {
+    expect(weeklyReportInput.parse({ body: '  今週のまとめ\n', url }).body).toBe('今週のまとめ');
+  });
+
+  it('空白だけの文と、1000文字をこえる URL は通さない', () => {
+    expect(weeklyReportInput.safeParse({ body: ' \n ', url }).success).toBe(false);
+    expect(weeklyReportInput.safeParse({ body: 'a', url: url + 'x'.repeat(1000) }).success).toBe(false);
   });
 });
