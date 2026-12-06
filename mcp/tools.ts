@@ -40,6 +40,9 @@ const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 
 /** 結果を JSON で返す（AI が読みやすいように、文章ではなく構造で） */
+/** 読んだページの文に釣られた AI が、ほかのサイトの URL を持ち主の LINE に送らないように */
+export const WEEKLY_REPORT_URL = /^https:\/\/claude\.ai\/\S+$/;
+
 const result = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
 /** AI に直してもらうための失敗（例外ではなく、ツールの結果として返す） */
 const error = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true });
@@ -266,6 +269,29 @@ export function createServer(env: McpEnv, userId: string): McpServer {
     async ({ body }) => {
       const id = await repo.addFeedback(userId, body.trim());
       return result({ saved: true, id });
+    },
+  );
+
+  server.registerTool(
+    'send_weekly_report',
+    {
+      title: '週のふりかえりを LINE に送る',
+      description:
+        '週のふりかえりの文と、そのページの URL を置く。その日の夜9時（日本時間）に、家計簿のトークへ LINE で届く。' +
+        '9時を過ぎて置いたものは、次の日の夜9時に届く。前に置いてまだ届いていないものは置き換わる。' +
+        'トークで「ふりかえり」と送ると、最後に置いたものがいつでも返る。',
+      inputSchema: z.object({
+        body: z.string().min(1).max(2000).describe('トークに出す文。数行の短いまとめにする'),
+        url: z
+          .string()
+          .regex(WEEKLY_REPORT_URL, 'claude.ai の URL だけ置ける')
+          .describe('ふりかえりのページ（claude.ai のアーティファクト）'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ body, url }) => {
+      await repo.saveWeeklyReport(userId, body.trim(), url);
+      return result({ saved: true, delivery: '今日の夜9時（日本時間）。過ぎていれば次の日の夜9時' });
     },
   );
 

@@ -1,6 +1,6 @@
-import type { Env } from './types';
+import type { Env, WeeklyReport } from './types';
 import { Repo } from './db';
-import { liffUrl, push, qrCamera, qrMessage, qrUri, text } from './line';
+import { type LineMessage, liffUrl, push, qrCamera, qrMessage, qrUri, text } from './line';
 import { daysInMonth, jstDayStartUtc, monthOf, todayJST } from './util';
 
 const REMIND_TEXT =
@@ -31,5 +31,19 @@ export async function runBalanceReminders(env: Env, now: Date): Promise<void> {
   }
   for (const [userId, names] of byUser) {
     await push(env, userId, [text(balanceRemindText(names), [qrUri('残高を入れる', liffUrl(env, '?tab=assets'))])]);
+  }
+}
+
+/** 週のふりかえり。PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる */
+export function weeklyReportMessage(report: Pick<WeeklyReport, 'body' | 'url'>): LineMessage {
+  return text(`${report.body}\n\n${report.url}`, [qrUri('ふりかえりを開く', report.url)]);
+}
+
+/** AI が置いた、まだ送っていない週のふりかえりを送る（記録忘れ通知と同じ Cron） */
+export async function runWeeklyReports(env: Env): Promise<void> {
+  const repo = new Repo(env.DB);
+  for (const report of await repo.weeklyReportsToPush()) {
+    await push(env, report.userId, [weeklyReportMessage(report)]);
+    await repo.markWeeklyReportPushed(report);
   }
 }

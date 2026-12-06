@@ -35,3 +35,12 @@ export interface Entry {
   /** 払った口座（accounts.id）。0 は決めていない。収入と、ADR 0019 より前の記録は 0 */
   paymentAccountId: number;
 }
+
+/** AI が書いた週のふりかえり（ADR 0024） */
+export interface WeeklyReport {
+  userId: string;
+  body: string;
+  /** ふりかえりのページ（claude.ai のアーティファクト） */
+  url: string;
+  createdAt: string;
+}

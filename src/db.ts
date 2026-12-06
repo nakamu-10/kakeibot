@@ -1,5 +1,5 @@
 import type { Change, ChangeOp, ChangeTarget, StoredChange } from './changes';
-import type { Category, Entry, EntryType } from './types';
+import type { Category, Entry, EntryType, WeeklyReport } from './types';
 import { sanitizeFixedCost, type FixedCost } from './fixed';
 import { sanitizeGoal, type Goal } from './goals';
 import { sanitizeAccount, type Account, type Balance } from './assets';
@@ -815,6 +815,36 @@ export class Repo {
       .bind(userId, limit)
       .all<{ id: number; body: string; status: string; created_at: string }>();
     return r.results;
+  }
+
+  // ---------- 週のふりかえり ----------
+  /** 前のものを置き換え、まだ送っていない印にする */
+  async saveWeeklyReport(userId: string, body: string, url: string): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO weekly_reports (user_id, body, url) VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET body = excluded.body, url = excluded.url,
+           created_at = datetime('now'), pushed_at = NULL`,
+      )
+      .bind(userId, body, url)
+      .run();
+  }
+
+  async weeklyReportsToPush(): Promise<WeeklyReport[]> {
+    const r = await this.db
+      .prepare(
+        'SELECT user_id AS userId, body, url, created_at AS createdAt FROM weekly_reports WHERE pushed_at IS NULL',
+      )
+      .all<WeeklyReport>();
+    return r.results;
+  }
+
+  /** 送っている間に AI が新しいものを置いたら、そちらは送っていないままにする */
+  async markWeeklyReportPushed(report: WeeklyReport): Promise<void> {
+    await this.db
+      .prepare("UPDATE weekly_reports SET pushed_at = datetime('now') WHERE user_id = ? AND created_at = ?")
+      .bind(report.userId, report.createdAt)
+      .run();
   }
 
   async allEntries(userId: string): Promise<Entry[]> {

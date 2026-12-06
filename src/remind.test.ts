@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceRemindText } from './remind';
+import { balanceRemindText, weeklyReportMessage } from './remind';
 import { jstDayStartUtc } from './util';
 
 describe('jstDayStartUtc', () => {
@@ -14,5 +14,16 @@ describe('balanceRemindText', () => {
     expect(balanceRemindText(['ゆうちょ', '楽天証券 NISA'])).toBe(
       '今月の残高を入れましょう。まだの口座：ゆうちょ、楽天証券 NISA\n家計簿の「資産」から入れるか、AI に伝えてください。',
     );
+  });
+});
+
+describe('weeklyReportMessage', () => {
+  it('文のあとに URL を置き、開くボタンを付ける', () => {
+    const url = 'https://claude.ai/artifact/abc';
+    expect(weeklyReportMessage({ body: '今週は ¥42,151 でした。', url })).toEqual({
+      type: 'text',
+      text: `今週は ¥42,151 でした。\n\n${url}`,
+      quickReply: { items: [{ type: 'action', action: { type: 'uri', label: 'ふりかえりを開く', uri: url } }] },
+    });
   });
 });
