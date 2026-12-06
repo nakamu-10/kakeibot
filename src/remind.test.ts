@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { push } from './line';
 import {
   balanceRemindText,
-  NO_WEEKLY_REPORT_TEXT,
+  nextWeeklyReportDate,
   runWeeklyReports,
   weeklyReportCutoff,
+  weeklyReportDeliveryDate,
   weeklyReportMessage,
   weeklyReportReply,
 } from './remind';
@@ -39,16 +40,56 @@ describe('weeklyReportMessage', () => {
       quickReply: { items: [{ type: 'action', action: { type: 'uri', label: 'ふりかえりを開く', uri: url } }] },
     });
   });
+
+  it('見出しがあれば、文の前に置く', () => {
+    const url = 'https://claude.ai/artifact/abc';
+    expect(weeklyReportMessage({ body: '本文', url }, '見出し').text).toBe(`見出し\n\n本文\n\n${url}`);
+  });
+});
+
+describe('weeklyReportDeliveryDate', () => {
+  it('日本時間の21時より前に置けばその日、過ぎていれば次の日', () => {
+    expect(weeklyReportDeliveryDate('2026-12-13 11:05:00')).toBe('2026-12-13'); // 20:05
+    expect(weeklyReportDeliveryDate('2026-12-13 12:30:00')).toBe('2026-12-14'); // 21:30
+    expect(weeklyReportDeliveryDate('2026-12-31 13:00:00')).toBe('2027-01-01'); // 22:00
+  });
+});
+
+describe('nextWeeklyReportDate', () => {
+  it('次の日曜。日曜の21時より前ならその日', () => {
+    expect(nextWeeklyReportDate(new Date('2026-12-06T23:13:00Z'))).toBe('2026-12-13'); // 月 08:13
+    expect(nextWeeklyReportDate(new Date('2026-12-13T11:00:00Z'))).toBe('2026-12-13'); // 日 20:00
+    expect(nextWeeklyReportDate(new Date('2026-12-13T12:30:00Z'))).toBe('2026-12-20'); // 日 21:30
+    expect(nextWeeklyReportDate(new Date('2026-12-26T03:00:00Z'))).toBe('2026-12-27'); // 土 12:00
+  });
 });
 
 describe('weeklyReportReply', () => {
-  it('届いたものがあれば、送ったときと同じ吹き出しを返す', () => {
-    const report = { body: '今週は ¥42,151 でした。', url: 'https://claude.ai/artifact/abc' };
-    expect(weeklyReportReply(report)).toEqual(weeklyReportMessage(report));
+  const now = new Date('2026-12-06T23:13:00Z');
+  const report = {
+    userId: 'U1',
+    body: '今週は ¥42,151 でした。',
+    url: 'https://claude.ai/artifact/abc',
+    createdAt: '2026-12-13 11:05:00',
+    pushedAt: null,
+  };
+
+  it('まだなければ、次に届く日を書く', () => {
+    expect(weeklyReportReply(null, now)).toEqual({
+      type: 'text',
+      text: 'まだ週のふりかえりが届いていません。次は12月13日(日)の夜9時ごろに届く予定です。',
+    });
   });
 
-  it('まだなければ、届き方を伝える', () => {
-    expect(weeklyReportReply(null)).toEqual({ type: 'text', text: NO_WEEKLY_REPORT_TEXT });
+  it('届いたものには、いつのふりかえりかを書く', () => {
+    const pushed = { ...report, pushedAt: '2026-12-13 12:00:05' };
+    expect(weeklyReportReply(pushed, now)).toEqual(weeklyReportMessage(pushed, '12月13日(日)のふりかえりです。'));
+  });
+
+  it('まだ送っていないものは、先に見せて、届く日を書く', () => {
+    expect(weeklyReportReply(report, now)).toEqual(
+      weeklyReportMessage(report, '12月13日(日)の夜9時ごろ届くふりかえりです。'),
+    );
   });
 });
 
@@ -58,6 +99,7 @@ describe('runWeeklyReports', () => {
     body: '今週のまとめ',
     url: 'https://claude.ai/artifact/abc',
     createdAt: '2026-12-06 11:05:00',
+    pushedAt: null,
   };
 
   beforeEach(() => {

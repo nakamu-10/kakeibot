@@ -832,7 +832,9 @@ export class Repo {
 
   async weeklyReport(userId: string): Promise<WeeklyReport | null> {
     return this.db
-      .prepare('SELECT user_id AS userId, body, url, created_at AS createdAt FROM weekly_reports WHERE user_id = ?')
+      .prepare(
+        'SELECT user_id AS userId, body, url, created_at AS createdAt, pushed_at AS pushedAt FROM weekly_reports WHERE user_id = ?',
+      )
       .bind(userId)
       .first<WeeklyReport>();
   }
@@ -841,7 +843,7 @@ export class Repo {
   async weeklyReportsToPush(since: string): Promise<WeeklyReport[]> {
     const r = await this.db
       .prepare(
-        `SELECT user_id AS userId, body, url, created_at AS createdAt FROM weekly_reports
+        `SELECT user_id AS userId, body, url, created_at AS createdAt, pushed_at AS pushedAt FROM weekly_reports
          WHERE pushed_at IS NULL AND created_at >= ?`,
       )
       .bind(since)
