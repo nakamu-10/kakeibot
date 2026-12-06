@@ -839,6 +839,8 @@
       /** 残りの割合（%）。使った割合は切り捨てなので、少しでも残っていれば 0 にならない。固定費だけで予算に届くと percent は null */
       const leftPercent = (u) => (u.percent === null ? 0 : Math.min(100, Math.max(0, 100 - u.percent)));
       const meterWidth = (u) => (isOver(u) ? 100 : leftPercent(u));
+      // 残りが ¥0 のときは、よい知らせではないので緑にしない
+      const leftClass = (u) => (isOver(u) ? 'expense' : u.spent < u.budget ? 'income' : '');
       const leftAmount = (u) => (isOver(u) ? `${yen(u.spent - u.budget)} 超過` : yen(u.budget - u.spent));
       /** 残りの額に添える文。category ならカテゴリの行の短い形 */
       function budgetText(u, category) {
@@ -947,7 +949,7 @@
         if (total) {
           $('budget-box').style.display = '';
           $('budget-left').textContent = leftAmount(total);
-          $('budget-left').className = 'num ' + (isOver(total) ? 'expense' : 'income');
+          $('budget-left').className = 'num ' + leftClass(total);
           $('budget-text').textContent = budgetText(total, false);
           $('budget-bar').classList.toggle('over', isOver(total));
           $('budget-bar').firstElementChild.style.width = meterWidth(total) + '%';
@@ -977,7 +979,7 @@
                 const cb = catUses.find((b) => b.categoryName === g.name)?.use;
                 // 右の数字は予算のないカテゴリとそろえて使った額のままにし、残りは下の文に緑で添える
                 const budgetHtml = cb
-                  ? `<div class="cat-budget-sub"><span class="${isOver(cb) ? 'expense' : 'income'}">${isOver(cb) ? '' : '残り '}${leftAmount(cb)}</span>（${budgetText(cb, true)}）</div>`
+                  ? `<div class="cat-budget-sub"><span class="${leftClass(cb)}">${isOver(cb) ? '' : '残り '}${leftAmount(cb)}</span>（${budgetText(cb, true)}）</div>`
                   : '';
                 // 予算があれば、棒は下の文と同じく予算の残りにする。色も全体の予算の棒にそろえ、割合の棒と見分ける
                 const meter = cb
