@@ -122,7 +122,7 @@ async function handleText(ctx: Ctx, raw: string): Promise<void> {
     return reply(env, replyToken, [text(`グラフ・履歴・設定はこちら\n${liffUrl(env)}`)]);
   }
   if (/^(ふりかえり|振り返り|週次|週次チェック)$/.test(t)) {
-    return reply(env, replyToken, [weeklyReportReply(await repo.weeklyReport(userId))]);
+    return reply(env, replyToken, [weeklyReportReply(await repo.weeklyReport(userId), new Date())]);
   }
   if (/^(取り?消し?す?|取消|undo)$/i.test(t)) {
     const last = await repo.lastEntry(userId);

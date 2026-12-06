@@ -35,16 +35,59 @@ export async function runBalanceReminders(env: Env, now: Date): Promise<void> {
 }
 
 /** 週のふりかえり。PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる */
-export function weeklyReportMessage(report: Pick<WeeklyReport, 'body' | 'url'>): LineMessage {
-  return text(`${report.body}\n\n${report.url}`, [qrUri('ふりかえりを開く', report.url)]);
+export function weeklyReportMessage(report: Pick<WeeklyReport, 'body' | 'url'>, heading?: string): LineMessage {
+  const body = heading ? `${heading}\n\n${report.body}` : report.body;
+  return text(`${body}\n\n${report.url}`, [qrUri('ふりかえりを開く', report.url)]);
 }
 
-export const NO_WEEKLY_REPORT_TEXT =
-  'まだ週のふりかえりが届いていません。AI がふりかえりを作ると、次の夜9時にここへ届きます。';
+const WEEKDAYS = '日月火水木金土';
 
-/** トークの「ふりかえり」への返信。届いたものがなければ、届き方を伝える */
-export function weeklyReportReply(report: Pick<WeeklyReport, 'body' | 'url'> | null): LineMessage {
-  return report ? weeklyReportMessage(report) : text(NO_WEEKLY_REPORT_TEXT);
+/** '2026-12-13' → '12月13日(日)' */
+function dayLabel(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日(${WEEKDAYS[d.getUTCDay()]})`;
+}
+
+const jstHour = (t: Date) => new Date(t.getTime() + 9 * 3600_000).getUTCHours();
+const addDays = (date: string, n: number) =>
+  todayJST(new Date(Date.parse(`${date}T00:00:00+09:00`) + n * 24 * 3600_000));
+/** created_at などの UTC の 'YYYY-MM-DD HH:MM:SS' */
+const parseUtc = (s: string) => new Date(`${s.replace(' ', 'T')}Z`);
+
+/** 夜9時の Cron が次に動く日。21時を過ぎていれば次の日 */
+const nextNight = (t: Date) => (jstHour(t) < 21 ? todayJST(t) : addDays(todayJST(t), 1));
+
+/** 夜9時の Cron が送る日。日本時間の21時より前に置かれたらその日、過ぎていれば次の日 */
+export function weeklyReportDeliveryDate(createdAt: string): string {
+  return nextNight(parseUtc(createdAt));
+}
+
+/** 持ち主の定期実行は毎週日曜にふりかえりを作るので、次に届くのは日曜の夜9時（ADR 0025） */
+export function nextWeeklyReportDate(now: Date): string {
+  const date = nextNight(now);
+  return addDays(date, (7 - new Date(`${date}T00:00:00Z`).getUTCDay()) % 7);
+}
+
+/** トークの「ふりかえり」への返信。いつのものか、いつ届くかを日付で書く */
+export function weeklyReportReply(report: WeeklyReport | null, now: Date): LineMessage {
+  if (!report) {
+    return text(
+      `まだ週のふりかえりが届いていません。次は${dayLabel(nextWeeklyReportDate(now))}の夜9時ごろに届く予定です。`,
+    );
+  }
+  const placed = dayLabel(todayJST(parseUtc(report.createdAt)));
+  if (report.pushedAt) return weeklyReportMessage(report, `${placed}のふりかえりです。`);
+  const tonight = nextNight(now);
+  // 1週間の期限は、問い合わせた時刻ではなく Cron が動く時刻で決まる
+  if (report.createdAt < weeklyReportCutoff(new Date(`${tonight}T21:00:00+09:00`))) {
+    return weeklyReportMessage(report, `${placed}のふりかえりです。LINE の通知では送れませんでした。`);
+  }
+  // 送れなかったものは毎晩送り直すので、届く日が過ぎていれば次の夜に届く
+  const delivery = weeklyReportDeliveryDate(report.createdAt);
+  return weeklyReportMessage(
+    report,
+    `${dayLabel(delivery > tonight ? delivery : tonight)}の夜9時ごろ届くふりかえりです。`,
+  );
 }
 
 /** 送れなかったふりかえりを送り直すのは、置いてから1週間まで。古いものは次の週のふりかえりに任せる */
