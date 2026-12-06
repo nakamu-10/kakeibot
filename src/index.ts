@@ -8,7 +8,7 @@ import shiftHtml from './shift.html';
 import uiCss from './ui.css';
 import { runPaydays } from './shift/payday';
 import { runFixedCosts } from './fixedDaily';
-import { runBalanceReminders, runReminders } from './remind';
+import { runBalanceReminders, runReminders, runWeeklyReports } from './remind';
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -69,10 +69,11 @@ export default {
       ctx.waitUntil(runPaydays(env, now));
       ctx.waitUntil(runFixedCosts(env, now));
     }
-    // 毎晩21時（日本時間）：記録忘れ通知
+    // 毎晩21時（日本時間）：記録忘れ通知と、AI が置いた週のふりかえり
     if (controller.cron === '0 12 * * *') {
       ctx.waitUntil(runReminders(env, now));
       ctx.waitUntil(runBalanceReminders(env, now));
+      ctx.waitUntil(runWeeklyReports(env, now));
     }
   },
 };

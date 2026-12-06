@@ -1,6 +1,6 @@
-import type { Env } from './types';
+import type { Env, WeeklyReport } from './types';
 import { Repo } from './db';
-import { liffUrl, push, qrCamera, qrMessage, qrUri, text } from './line';
+import { type LineMessage, liffUrl, push, qrCamera, qrMessage, qrUri, text } from './line';
 import { daysInMonth, jstDayStartUtc, monthOf, todayJST } from './util';
 
 const REMIND_TEXT =
@@ -31,5 +31,24 @@ export async function runBalanceReminders(env: Env, now: Date): Promise<void> {
   }
   for (const [userId, names] of byUser) {
     await push(env, userId, [text(balanceRemindText(names), [qrUri('残高を入れる', liffUrl(env, '?tab=assets'))])]);
+  }
+}
+
+/** 週のふりかえり。PC 版の LINE にはクイックリプライが出ないので、URL も文に入れる */
+export function weeklyReportMessage(report: Pick<WeeklyReport, 'body' | 'url'>): LineMessage {
+  return text(`${report.body}\n\n${report.url}`, [qrUri('ふりかえりを開く', report.url)]);
+}
+
+/** 送れなかったふりかえりを送り直すのは、置いてから1週間まで。古いものは次の週のふりかえりに任せる */
+export function weeklyReportCutoff(now: Date): string {
+  return new Date(now.getTime() - 7 * 24 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** AI が置いた、まだ送っていない週のふりかえりを送る（記録忘れ通知と同じ Cron） */
+export async function runWeeklyReports(env: Env, now: Date): Promise<void> {
+  const repo = new Repo(env.DB);
+  for (const report of await repo.weeklyReportsToPush(weeklyReportCutoff(now))) {
+    // 通数の上限などで送れなかったら印を付けず、1週間までは毎晩送り直す
+    if (await push(env, report.userId, [weeklyReportMessage(report)])) await repo.markWeeklyReportPushed(report);
   }
 }
