@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { push } from './line';
-import { balanceRemindText, runWeeklyReports, weeklyReportMessage } from './remind';
+import { balanceRemindText, runWeeklyReports, weeklyReportCutoff, weeklyReportMessage } from './remind';
 import type { Env } from './types';
 import { jstDayStartUtc } from './util';
 
@@ -49,14 +49,22 @@ describe('runWeeklyReports', () => {
 
   it('送れたら、送った印を付ける', async () => {
     vi.mocked(push).mockResolvedValue(true);
-    await runWeeklyReports({} as Env);
+    await runWeeklyReports({} as Env, new Date('2026-12-13T12:00:00Z'));
     expect(push).toHaveBeenCalledWith({}, 'U1', [weeklyReportMessage(report)]);
     expect(repo.markWeeklyReportPushed).toHaveBeenCalledWith(report);
+    expect(repo.weeklyReportsToPush).toHaveBeenCalledWith('2026-12-06 12:00:00');
   });
 
-  it('送れなかったら印を付けず、次の夜にもう一度送る', async () => {
+  it('送れなかったら印を付けず、次の夜に送り直す', async () => {
     vi.mocked(push).mockResolvedValue(false);
-    await runWeeklyReports({} as Env);
+    await runWeeklyReports({} as Env, new Date('2026-12-13T12:00:00Z'));
     expect(repo.markWeeklyReportPushed).not.toHaveBeenCalled();
+  });
+});
+
+describe('weeklyReportCutoff', () => {
+  it('1週間前の時刻を、created_at と同じ UTC の形で返す', () => {
+    expect(weeklyReportCutoff(new Date('2026-12-13T12:00:00Z'))).toBe('2026-12-06 12:00:00');
+    expect(weeklyReportCutoff(new Date('2027-01-03T03:04:05Z'))).toBe('2026-12-27 03:04:05');
   });
 });

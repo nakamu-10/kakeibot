@@ -39,8 +39,8 @@ const MONTH = z
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 
-/** 読んだページの文に釣られた AI が、ほかのサイトの URL を持ち主の LINE に送らないように */
-export const WEEKLY_REPORT_URL = /^https:\/\/claude\.ai\/[\x21-\x7e]+$/;
+/** 読んだページの文に釣られた AI が、ほかのサイトの URL を持ち主の LINE に送らないように。文字は URI に使えるものだけ */
+export const WEEKLY_REPORT_URL = /^https:\/\/claude\.ai\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/;
 
 export const weeklyReportInput = z.object({
   body: z.string().trim().min(1).max(2000).describe('トークに出す文。数行の短いまとめにする'),

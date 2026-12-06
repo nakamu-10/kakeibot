@@ -830,13 +830,14 @@ export class Repo {
       .run();
   }
 
-  /** 送れなかったものは毎晩送り直すが、1週間より古いものは次の週のふりかえりに任せて送らない */
-  async weeklyReportsToPush(): Promise<WeeklyReport[]> {
+  /** since は datetime('now') と同じ UTC の 'YYYY-MM-DD HH:MM:SS'（created_at と文字列で比べる） */
+  async weeklyReportsToPush(since: string): Promise<WeeklyReport[]> {
     const r = await this.db
       .prepare(
         `SELECT user_id AS userId, body, url, created_at AS createdAt FROM weekly_reports
-         WHERE pushed_at IS NULL AND created_at >= datetime('now', '-7 days')`,
+         WHERE pushed_at IS NULL AND created_at >= ?`,
       )
+      .bind(since)
       .all<WeeklyReport>();
     return r.results;
   }

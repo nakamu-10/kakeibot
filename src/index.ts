@@ -73,7 +73,7 @@ export default {
     if (controller.cron === '0 12 * * *') {
       ctx.waitUntil(runReminders(env, now));
       ctx.waitUntil(runBalanceReminders(env, now));
-      ctx.waitUntil(runWeeklyReports(env));
+      ctx.waitUntil(runWeeklyReports(env, now));
     }
   },
 };
