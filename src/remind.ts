@@ -77,12 +77,12 @@ export function weeklyReportReply(report: WeeklyReport | null, now: Date): LineM
   }
   const placed = dayLabel(todayJST(parseUtc(report.createdAt)));
   if (report.pushedAt) return weeklyReportMessage(report, `${placed}のふりかえりです。`);
-  if (report.createdAt < weeklyReportCutoff(now)) {
+  // 送れなかったものは毎晩送り直すので、届く日が過ぎていれば次の夜になる。1週間の期限は Cron が動く時刻で決まる
+  const tonight = nextNight(now);
+  if (report.createdAt < weeklyReportCutoff(new Date(`${tonight}T21:00:00+09:00`))) {
     return weeklyReportMessage(report, `${placed}のふりかえりです。LINE の通知では送れませんでした。`);
   }
-  // 送れなかったものは毎晩送り直すので、届く日が過ぎていれば次の夜になる
   const delivery = weeklyReportDeliveryDate(report.createdAt);
-  const tonight = nextNight(now);
   return weeklyReportMessage(
     report,
     `${dayLabel(delivery > tonight ? delivery : tonight)}の夜9時ごろ届くふりかえりです。`,

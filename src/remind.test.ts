@@ -91,6 +91,11 @@ describe('weeklyReportReply', () => {
     expect(weeklyReportReply(report, monday)).toEqual(
       weeklyReportMessage(report, '12月14日(月)の夜9時ごろ届くふりかえりです。'),
     );
+    const saturdayNight = new Date('2026-12-19T13:00:00Z'); // 土 22:00。翌日曜の Cron ではまだ1週間たたない
+    const placedAfter9 = { ...report, createdAt: '2026-12-13 12:30:00' }; // 日 21:30
+    expect(weeklyReportReply(placedAfter9, saturdayNight)).toEqual(
+      weeklyReportMessage(placedAfter9, '12月20日(日)の夜9時ごろ届くふりかえりです。'),
+    );
     const mondayNight = new Date('2026-12-14T13:00:00Z'); // 月 22:00
     expect(weeklyReportReply(report, mondayNight)).toEqual(
       weeklyReportMessage(report, '12月15日(火)の夜9時ごろ届くふりかえりです。'),
@@ -98,6 +103,10 @@ describe('weeklyReportReply', () => {
   });
 
   it('1週間を過ぎて送れなかったものは、送れなかったと書く', () => {
+    const sameSundayBefore9 = new Date('2026-12-20T11:00:00Z'); // 1週間後の日曜 20:00。今夜の Cron では期限を過ぎる
+    expect(weeklyReportReply(report, sameSundayBefore9)).toEqual(
+      weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
+    );
     const later = new Date('2026-12-21T03:00:00Z');
     expect(weeklyReportReply(report, later)).toEqual(
       weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
