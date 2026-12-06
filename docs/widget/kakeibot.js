@@ -16,7 +16,19 @@ const RED = color('#e5484d', '#ff6b6b');
 // 読み直す時刻は iOS が決めて遅れることがあるので、いつの数字かを添える
 const readAt = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} 時点`;
 
-const yen = (n) => (n < 0 ? '-¥' : '¥') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const yen = (n) => '¥' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+// 残りは緑、超えたら赤で「超過」と書く。リングと棒も残りの割合にする（ADR 0023）
+const leftText = ({ spent, budget }) => (spent > budget ? `${yen(spent - budget)} 超過` : yen(budget - spent));
+const leftColor = ({ spent, budget }) => (spent > budget ? RED : GREEN);
+
+/**
+ * 残りの割合（%）。トークや家計簿っとの画面の「…% 使用」と足して 100 になるよう、使った割合を切り捨ててから引く。
+ * 四捨五入だと 79.6% 使ったときに「20%」と出て、まだ8割に届いていないのに届いたように見える
+ */
+function leftPercent({ spent, budget }) {
+  return 100 - Math.min(100, Math.max(0, Math.floor((spent * 100) / budget)));
+}
 
 async function askKey() {
   const alert = new Alert();
@@ -77,7 +89,7 @@ const BAR_WIDTH = 168;
 // 4.7 インチの iPhone SE の中のウィジェットは、余白を除くと約289pt しかない
 const BAR_WIDTH_WIDE = 260;
 
-/** 使った割合のリング。Path に弧がないので、短い線をつないで描く */
+/** 残りの割合のリング。Path に弧がないので、短い線をつないで描く */
 function ringImage(ratio, over) {
   const size = 64;
   const line = 8;
@@ -109,18 +121,19 @@ function ringImage(ratio, over) {
   return ctx.getImage();
 }
 
-/** 使った割合の棒。中身の幅が 0 だと幅を自動で決めてしまうので、使っていなければ足さない */
-function addBar(stack, used, width) {
+/** 残りの割合の棒。超えたら赤でいっぱいにする。中身の幅が 0 だと幅を自動で決めてしまうので、残っていなければ足さない */
+function addBar(stack, use, width) {
   const bar = stack.addStack();
   bar.size = new Size(width, 5);
   bar.cornerRadius = 2.5;
   bar.backgroundColor = TRACK;
-  const filled = Math.round(width * Math.min(1, used));
+  const over = use.spent > use.budget;
+  const filled = over ? width : Math.round((width * leftPercent(use)) / 100);
   if (filled >= 1) {
     const fill = bar.addStack();
     fill.size = new Size(filled, 5);
     fill.cornerRadius = 2.5;
-    fill.backgroundColor = used > 1 ? RED : GREEN;
+    fill.backgroundColor = over ? RED : GREEN;
   }
   bar.addSpacer(null);
 }
@@ -133,9 +146,9 @@ function addCategories(stack, categories, width) {
     row.size = new Size(width, 0);
     addLine(row, c.name, Font.mediumSystemFont(12), INK);
     row.addSpacer(null);
-    addLine(row, yen(c.remaining), Font.mediumSystemFont(12), c.remaining < 0 ? RED : INK);
+    addLine(row, leftText(c), Font.mediumSystemFont(12), leftColor(c));
     stack.addSpacer(2);
-    addBar(stack, c.spent / c.budget, width);
+    addBar(stack, c, width);
   });
 }
 
@@ -168,28 +181,18 @@ function renderSmall(data) {
   addLine(widget, data.total ? header(data) : `${header(data)}・${at}`, Font.semiboldSystemFont(12), SUB);
   widget.addSpacer(4);
   if (data.total) {
-    const left = data.total.remaining;
-    addLine(widget, yen(left), Font.boldRoundedSystemFont(26), left < 0 ? RED : GREEN);
+    addLine(widget, leftText(data.total), Font.boldRoundedSystemFont(26), leftColor(data.total));
     addLine(widget, `予算 ${yen(data.total.budget)}・${at}`, Font.systemFont(11), SUB);
   }
   widget.addSpacer(null);
   // 全体の額を出すと、小さいウィジェットにはカテゴリが3行しか入らない
   for (const c of data.categories.slice(0, data.total ? 3 : 5)) {
-    addLine(widget, `${c.name} ${yen(c.remaining)}`, Font.mediumSystemFont(13), c.remaining < 0 ? RED : INK);
+    addLine(widget, `${c.name} ${leftText(c)}`, Font.mediumSystemFont(13), leftColor(c));
   }
   return widget;
 }
 
-/**
- * リングの中の、使った割合。トークや家計簿っとの画面の「…% 使用」と同じく切り捨てる。
- * 四捨五入だと 79.6% が「80%」と出て、まだ8割に届いていないのに届いたように見える
- */
-function ringLabel(spent, budget) {
-  if (spent > budget) return '超過';
-  return `${Math.max(0, Math.floor((spent * 100) / budget))}%`;
-}
-
-/** 中・大・iPad の特大：左に全体の使った割合のリング、右にカテゴリの使った割合の棒 */
+/** 中・大・iPad の特大：左に全体の残りの割合のリング、右にカテゴリの残りの割合の棒 */
 function renderWide(data, rows) {
   const widget = newWidget();
   // 中身は幅いっぱいにならないので、左右の空きが同じになるよう真ん中に置く
@@ -203,22 +206,23 @@ function renderWide(data, rows) {
   const body = content.addStack();
   body.topAlignContent();
   if (data.total) {
-    const { remaining, budget, spent } = data.total;
+    const total = data.total;
+    const over = total.spent > total.budget;
     const left = body.addStack();
     left.layoutVertically();
     const ring = left.addStack();
     ring.size = new Size(64, 64);
-    ring.backgroundImage = ringImage(Math.min(1, Math.max(0, spent / budget)), remaining < 0);
+    ring.backgroundImage = ringImage(leftPercent(total) / 100, over);
     ring.centerAlignContent();
     const label = ring.addStack();
     label.layoutVertically();
     label.centerAlignContent();
-    addLine(label, ringLabel(spent, budget), Font.boldRoundedSystemFont(14), INK);
+    addLine(label, over ? '超過' : `${leftPercent(total)}%`, Font.boldRoundedSystemFont(14), leftColor(total));
     // 割合だけだと、残りか使ったかが分からない
-    if (remaining >= 0) addLine(label, '使用', Font.systemFont(9), SUB);
+    if (!over) addLine(label, '残り', Font.systemFont(9), SUB);
     left.addSpacer(4);
-    addLine(left, yen(remaining), Font.boldRoundedSystemFont(16), remaining < 0 ? RED : GREEN);
-    addLine(left, `予算 ${yen(budget)}`, Font.systemFont(10), SUB);
+    addLine(left, leftText(total), Font.boldRoundedSystemFont(16), leftColor(total));
+    addLine(left, `予算 ${yen(total.budget)}`, Font.systemFont(10), SUB);
     body.addSpacer(24);
   }
   const right = body.addStack();
