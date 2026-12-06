@@ -830,6 +830,13 @@ export class Repo {
       .run();
   }
 
+  async weeklyReport(userId: string): Promise<WeeklyReport | null> {
+    return this.db
+      .prepare('SELECT user_id AS userId, body, url, created_at AS createdAt FROM weekly_reports WHERE user_id = ?')
+      .bind(userId)
+      .first<WeeklyReport>();
+  }
+
   /** since は datetime('now') と同じ UTC の 'YYYY-MM-DD HH:MM:SS'（created_at と文字列で比べる） */
   async weeklyReportsToPush(since: string): Promise<WeeklyReport[]> {
     const r = await this.db

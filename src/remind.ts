@@ -39,6 +39,14 @@ export function weeklyReportMessage(report: Pick<WeeklyReport, 'body' | 'url'>):
   return text(`${report.body}\n\n${report.url}`, [qrUri('ふりかえりを開く', report.url)]);
 }
 
+export const NO_WEEKLY_REPORT_TEXT =
+  'まだ週のふりかえりが届いていません。AI がふりかえりを作ると、次の夜9時にここへ届きます。';
+
+/** トークの「ふりかえり」への返信。届いたものがなければ、届き方を伝える */
+export function weeklyReportReply(report: Pick<WeeklyReport, 'body' | 'url'> | null): LineMessage {
+  return report ? weeklyReportMessage(report) : text(NO_WEEKLY_REPORT_TEXT);
+}
+
 /** 送れなかったふりかえりを送り直すのは、置いてから1週間まで。古いものは次の週のふりかえりに任せる */
 export function weeklyReportCutoff(now: Date): string {
   return new Date(now.getTime() - 7 * 24 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
