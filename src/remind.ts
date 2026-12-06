@@ -40,7 +40,7 @@ export function weeklyReportMessage(report: Pick<WeeklyReport, 'body' | 'url'>):
 }
 
 export const NO_WEEKLY_REPORT_TEXT =
-  'まだ週のふりかえりが届いていません。AI がふりかえりを作ると、その日の夜9時にここへ届きます。';
+  'まだ週のふりかえりが届いていません。AI がふりかえりを作ると、次の夜9時にここへ届きます。';
 
 /** トークの「ふりかえり」への返信。届いたものがなければ、届き方を伝える */
 export function weeklyReportReply(report: Pick<WeeklyReport, 'body' | 'url'> | null): LineMessage {
