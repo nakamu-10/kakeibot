@@ -88,9 +88,6 @@
         color: var(--sub);
         margin-top: 4px;
       }
-      .cat-budget-sub.expense {
-        color: var(--red);
-      }
       .cat-budget-row {
         display: flex;
         align-items: center;
@@ -837,20 +834,20 @@
       // 収支は符号と色で見せる。半角の「-」は細くて見落とすので、幅のある「−」を使う
       const signedYen = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + '¥' + Math.abs(n).toLocaleString('ja-JP');
       const signClass = (n) => (n > 0 ? 'income' : n < 0 ? 'expense' : '');
-      /** 予算の棒の長さ（%）。固定費だけで予算に届くと割合が出せない（percent が null）ので、いっぱいにする */
-      const meterWidth = (u) => (u.percent === null ? 100 : Math.min(100, u.percent));
-      /** 予算の使い具合の文。u は API の budgetUse（固定費を除いた予算と支出）。category ならカテゴリの行の短い形 */
+      // 予算の棒とリングは残りを緑で見せ、超えたら赤でいっぱいにする（ADR 0023）。u は API の budgetUse（固定費を除いた予算と支出）
+      const isOver = (u) => u.spent > u.budget;
+      /** 残りの割合（%）。使った割合は切り捨てなので、少しでも残っていれば 0 にならない。固定費だけで予算に届くと percent は null */
+      const leftPercent = (u) => (u.percent === null ? 0 : Math.min(100, Math.max(0, 100 - u.percent)));
+      const meterWidth = (u) => (isOver(u) ? 100 : leftPercent(u));
+      const leftAmount = (u) => (isOver(u) ? `${yen(u.spent - u.budget)} 超過` : yen(u.budget - u.spent));
+      /** 残りの額に添える文。category ならカテゴリの行の短い形 */
       function budgetText(u, category) {
-        if (u.budget <= 0) {
-          return u.spent > u.budget
-            ? `固定費だけで予算に届いています（${yen(u.spent - u.budget)} 超過）`
-            : '予算は固定費だけで使い切っています';
-        }
+        if (u.budget <= 0) return isOver(u) ? '固定費だけで予算に届いています' : '予算は固定費だけで使い切っています';
         const base = u.fixed
-          ? `固定費${category ? '' : ` ${yen(u.fixed)} `}を除いた ${yen(u.budget)} のうち ${u.percent}%`
-          : `予算 ${yen(u.budget)} のうち ${u.percent}%`;
-        if (!category) return `${base} を使いました`;
-        return `${base}（${u.spent > u.budget ? `${yen(u.spent - u.budget)} 超過` : `残り ${yen(u.budget - u.spent)}`}）`;
+          ? `固定費${category ? '' : ` ${yen(u.fixed)} `}を除いた ${yen(u.budget)}`
+          : `予算 ${yen(u.budget)}`;
+        if (isOver(u)) return category ? base : `${base} を超えました`;
+        return category ? `${base} の ${leftPercent(u)}%` : `${base} のうち ${leftPercent(u)}% が残っています`;
       }
       let token = null,
         data = null,
@@ -948,12 +945,11 @@
         $('s-saving').textContent = yen(data.saving);
         const total = data.budgetUse.total;
         if (total) {
-          const over = total.spent > total.budget;
           $('budget-box').style.display = '';
-          $('budget-left').textContent = yen(total.budget - total.spent);
-          $('budget-left').className = 'num ' + (over ? 'expense' : '');
+          $('budget-left').textContent = leftAmount(total);
+          $('budget-left').className = 'num ' + (isOver(total) ? 'expense' : 'income');
           $('budget-text').textContent = budgetText(total, false);
-          $('budget-bar').classList.toggle('over', over);
+          $('budget-bar').classList.toggle('over', isOver(total));
           $('budget-bar').firstElementChild.style.width = meterWidth(total) + '%';
         } else {
           $('budget-box').style.display = 'none';
@@ -979,13 +975,13 @@
               .map((g, i) => {
                 // 固定費だけで予算に届き、ほかに使っていないものは use が null。予算がないものとして扱う
                 const cb = catUses.find((b) => b.categoryName === g.name)?.use;
-                const over = cb && cb.spent > cb.budget;
+                // 右の数字は予算のないカテゴリとそろえて使った額のままにし、残りは下の文に緑で添える
                 const budgetHtml = cb
-                  ? `<div class="cat-budget-sub ${over ? 'expense' : ''}">${budgetText(cb, true)}</div>`
+                  ? `<div class="cat-budget-sub"><span class="${isOver(cb) ? 'expense' : 'income'}">${isOver(cb) ? '' : '残り '}${leftAmount(cb)}</span>（${budgetText(cb, true)}）</div>`
                   : '';
-                // 予算があれば、棒は下の文と同じく予算の使い具合にする。色も全体の予算の棒にそろえ、割合の棒と見分ける
+                // 予算があれば、棒は下の文と同じく予算の残りにする。色も全体の予算の棒にそろえ、割合の棒と見分ける
                 const meter = cb
-                  ? `<div class="meter ${over ? 'over' : ''}"><div style="width:${meterWidth(cb)}%"></div></div>`
+                  ? `<div class="meter ${isOver(cb) ? 'over' : ''}"><div style="width:${meterWidth(cb)}%"></div></div>`
                   : `<div class="meter"><div style="width:${pct(g.total)}%;background:${color(i)}"></div></div>`;
                 return `<div class="cat-row">
           <div class="top"><span><span class="dot" style="background:${color(i)}"></span>${esc(g.name)}</span>
