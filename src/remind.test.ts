@@ -107,6 +107,10 @@ describe('weeklyReportReply', () => {
     expect(weeklyReportReply(report, sameSundayBefore9)).toEqual(
       weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
     );
+    const saturdayNightBefore = new Date('2026-12-19T13:00:00Z'); // 土 22:00。次の Cron は翌日曜で、期限を過ぎる
+    expect(weeklyReportReply(report, saturdayNightBefore)).toEqual(
+      weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
+    );
     const later = new Date('2026-12-21T03:00:00Z');
     expect(weeklyReportReply(report, later)).toEqual(
       weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
