@@ -51,7 +51,7 @@ export function weeklyReportReply(report: Pick<WeeklyReport, 'body' | 'url'> | n
 export async function runWeeklyReports(env: Env): Promise<void> {
   const repo = new Repo(env.DB);
   for (const report of await repo.weeklyReportsToPush()) {
-    await push(env, report.userId, [weeklyReportMessage(report)]);
-    await repo.markWeeklyReportPushed(report);
+    // 通数の上限などで送れなかったら印を付けず、次の夜にもう一度送る
+    if (await push(env, report.userId, [weeklyReportMessage(report)])) await repo.markWeeklyReportPushed(report);
   }
 }

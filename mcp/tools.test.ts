@@ -41,5 +41,8 @@ describe('WEEKLY_REPORT_URL', () => {
     expect(WEEKLY_REPORT_URL.test('https://claude.ai.example.com/x')).toBe(false);
     expect(WEEKLY_REPORT_URL.test('http://claude.ai/artifact/x')).toBe(false);
     expect(WEEKLY_REPORT_URL.test('https://example.com/?u=https://claude.ai/')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/a b')).toBe(false);
+    expect(WEEKLY_REPORT_URL.test('https://claude.ai/a\nhttps://example.com')).toBe(false);
   });
 });
