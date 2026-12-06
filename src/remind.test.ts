@@ -86,6 +86,24 @@ describe('weeklyReportReply', () => {
     expect(weeklyReportReply(pushed, now)).toEqual(weeklyReportMessage(pushed, '12月13日(日)のふりかえりです。'));
   });
 
+  it('送れずに届く日が過ぎていたら、次の夜を書く', () => {
+    const monday = new Date('2026-12-14T03:00:00Z'); // 月 12:00
+    expect(weeklyReportReply(report, monday)).toEqual(
+      weeklyReportMessage(report, '12月14日(月)の夜9時ごろ届くふりかえりです。'),
+    );
+    const mondayNight = new Date('2026-12-14T13:00:00Z'); // 月 22:00
+    expect(weeklyReportReply(report, mondayNight)).toEqual(
+      weeklyReportMessage(report, '12月15日(火)の夜9時ごろ届くふりかえりです。'),
+    );
+  });
+
+  it('1週間を過ぎて送れなかったものは、送れなかったと書く', () => {
+    const later = new Date('2026-12-21T03:00:00Z');
+    expect(weeklyReportReply(report, later)).toEqual(
+      weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
+    );
+  });
+
   it('まだ送っていないものは、先に見せて、届く日を書く', () => {
     expect(weeklyReportReply(report, now)).toEqual(
       weeklyReportMessage(report, '12月13日(日)の夜9時ごろ届くふりかえりです。'),

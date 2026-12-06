@@ -48,22 +48,24 @@ function dayLabel(date: string): string {
   return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日(${WEEKDAYS[d.getUTCDay()]})`;
 }
 
-const toJST = (t: Date) => new Date(t.getTime() + 9 * 3600_000);
-const utcOf = (sqliteUtc: string) => new Date(`${sqliteUtc.replace(' ', 'T')}Z`);
-const dateOf = (jst: Date) => jst.toISOString().slice(0, 10);
-const addDays = (jst: Date, n: number) => new Date(jst.getTime() + n * 24 * 3600_000);
+const jstHour = (t: Date) => new Date(t.getTime() + 9 * 3600_000).getUTCHours();
+const addDays = (date: string, n: number) =>
+  todayJST(new Date(Date.parse(`${date}T00:00:00+09:00`) + n * 24 * 3600_000));
+/** created_at などの UTC の 'YYYY-MM-DD HH:MM:SS' */
+const parseUtc = (s: string) => new Date(`${s.replace(' ', 'T')}Z`);
+
+/** 夜9時の Cron が次に動く日。21時を過ぎていれば次の日 */
+const nextNight = (t: Date) => (jstHour(t) < 21 ? todayJST(t) : addDays(todayJST(t), 1));
 
 /** 夜9時の Cron が送る日。日本時間の21時より前に置かれたらその日、過ぎていれば次の日 */
 export function weeklyReportDeliveryDate(createdAt: string): string {
-  const jst = toJST(utcOf(createdAt));
-  return dateOf(jst.getUTCHours() < 21 ? jst : addDays(jst, 1));
+  return nextNight(parseUtc(createdAt));
 }
 
 /** 持ち主の定期実行は毎週日曜にふりかえりを作るので、次に届くのは日曜の夜9時（ADR 0025） */
 export function nextWeeklyReportDate(now: Date): string {
-  const jst = toJST(now);
-  const weekday = jst.getUTCDay();
-  return dateOf(addDays(jst, weekday === 0 && jst.getUTCHours() < 21 ? 0 : 7 - weekday));
+  const date = nextNight(now);
+  return addDays(date, (7 - new Date(`${date}T00:00:00Z`).getUTCDay()) % 7);
 }
 
 /** トークの「ふりかえり」への返信。いつのものか、いつ届くかを日付で書く */
@@ -73,10 +75,18 @@ export function weeklyReportReply(report: WeeklyReport | null, now: Date): LineM
       `まだ週のふりかえりが届いていません。次は${dayLabel(nextWeeklyReportDate(now))}の夜9時ごろに届く予定です。`,
     );
   }
-  const heading = report.pushedAt
-    ? `${dayLabel(dateOf(toJST(utcOf(report.createdAt))))}のふりかえりです。`
-    : `${dayLabel(weeklyReportDeliveryDate(report.createdAt))}の夜9時ごろ届くふりかえりです。`;
-  return weeklyReportMessage(report, heading);
+  const placed = dayLabel(todayJST(parseUtc(report.createdAt)));
+  if (report.pushedAt) return weeklyReportMessage(report, `${placed}のふりかえりです。`);
+  if (report.createdAt < weeklyReportCutoff(now)) {
+    return weeklyReportMessage(report, `${placed}のふりかえりです。LINE の通知では送れませんでした。`);
+  }
+  // 送れなかったものは毎晩送り直すので、届く日が過ぎていれば次の夜になる
+  const delivery = weeklyReportDeliveryDate(report.createdAt);
+  const tonight = nextNight(now);
+  return weeklyReportMessage(
+    report,
+    `${dayLabel(delivery > tonight ? delivery : tonight)}の夜9時ごろ届くふりかえりです。`,
+  );
 }
 
 /** 送れなかったふりかえりを送り直すのは、置いてから1週間まで。古いものは次の週のふりかえりに任せる */
