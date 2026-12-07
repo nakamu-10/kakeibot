@@ -5,9 +5,9 @@ import {
   nextWeeklyReportDate,
   runWeeklyReports,
   weeklyReportCutoff,
-  weeklyReportDeliveryDate,
   weeklyReportMessage,
   weeklyReportReply,
+  weeklyReportWeek,
 } from './remind';
 import type { Env } from './types';
 import { jstDayStartUtc } from './util';
@@ -47,11 +47,13 @@ describe('weeklyReportMessage', () => {
   });
 });
 
-describe('weeklyReportDeliveryDate', () => {
-  it('日本時間の21時より前に置けばその日、過ぎていれば次の日', () => {
-    expect(weeklyReportDeliveryDate('2026-12-13 11:05:00')).toBe('2026-12-13'); // 20:05
-    expect(weeklyReportDeliveryDate('2026-12-13 12:30:00')).toBe('2026-12-14'); // 21:30
-    expect(weeklyReportDeliveryDate('2026-12-31 13:00:00')).toBe('2027-01-01'); // 22:00
+describe('weeklyReportWeek', () => {
+  it('置いた日か、その前のいちばん近い日曜までの1週間', () => {
+    expect(weeklyReportWeek('2026-12-06 11:05:00')).toBe('11/30〜12/6'); // 日 20:05
+    expect(weeklyReportWeek('2026-12-07 01:00:00')).toBe('11/30〜12/6'); // 月 10:00
+    expect(weeklyReportWeek('2026-12-12 14:59:00')).toBe('11/30〜12/6'); // 土 23:59
+    expect(weeklyReportWeek('2026-12-12 15:00:00')).toBe('12/7〜12/13'); // 日 0:00
+    expect(weeklyReportWeek('2027-01-03 11:00:00')).toBe('12/28〜1/3'); // 年またぎ
   });
 });
 
@@ -70,8 +72,7 @@ describe('weeklyReportReply', () => {
     userId: 'U1',
     body: '今週は ¥42,151 でした。',
     url: 'https://claude.ai/artifact/abc',
-    createdAt: '2026-12-13 11:05:00',
-    pushedAt: null,
+    createdAt: '2026-12-07 01:00:00',
   };
 
   it('まだなければ、次に届く日を書く', () => {
@@ -81,46 +82,9 @@ describe('weeklyReportReply', () => {
     });
   });
 
-  it('届いたものには、いつのふりかえりかを書く', () => {
-    const pushed = { ...report, pushedAt: '2026-12-13 12:00:05' };
-    expect(weeklyReportReply(pushed, now)).toEqual(weeklyReportMessage(pushed, '12月13日(日)のふりかえりです。'));
-  });
-
-  it('送れずに届く日が過ぎていたら、次の夜を書く', () => {
-    const monday = new Date('2026-12-14T03:00:00Z'); // 月 12:00
-    expect(weeklyReportReply(report, monday)).toEqual(
-      weeklyReportMessage(report, '12月14日(月)の夜9時ごろ届くふりかえりです。'),
-    );
-    const saturdayNight = new Date('2026-12-19T13:00:00Z'); // 土 22:00。翌日曜の Cron ではまだ1週間たたない
-    const placedAfter9 = { ...report, createdAt: '2026-12-13 12:30:00' }; // 日 21:30
-    expect(weeklyReportReply(placedAfter9, saturdayNight)).toEqual(
-      weeklyReportMessage(placedAfter9, '12月20日(日)の夜9時ごろ届くふりかえりです。'),
-    );
-    const mondayNight = new Date('2026-12-14T13:00:00Z'); // 月 22:00
-    expect(weeklyReportReply(report, mondayNight)).toEqual(
-      weeklyReportMessage(report, '12月15日(火)の夜9時ごろ届くふりかえりです。'),
-    );
-  });
-
-  it('1週間を過ぎて送れなかったものは、送れなかったと書く', () => {
-    const sameSundayBefore9 = new Date('2026-12-20T11:00:00Z'); // 1週間後の日曜 20:00。今夜の Cron では期限を過ぎる
-    expect(weeklyReportReply(report, sameSundayBefore9)).toEqual(
-      weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
-    );
-    const saturdayNightBefore = new Date('2026-12-19T13:00:00Z'); // 土 22:00。次の Cron は翌日曜で、期限を過ぎる
-    expect(weeklyReportReply(report, saturdayNightBefore)).toEqual(
-      weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
-    );
-    const later = new Date('2026-12-21T03:00:00Z');
-    expect(weeklyReportReply(report, later)).toEqual(
-      weeklyReportMessage(report, '12月13日(日)のふりかえりです。LINE の通知では送れませんでした。'),
-    );
-  });
-
-  it('まだ送っていないものは、先に見せて、届く日を書く', () => {
-    expect(weeklyReportReply(report, now)).toEqual(
-      weeklyReportMessage(report, '12月13日(日)の夜9時ごろ届くふりかえりです。'),
-    );
+  it('あれば、どの週のものかを書く', () => {
+    const heading = '11/30〜12/6の週のふりかえりです。';
+    expect(weeklyReportReply(report, now)).toEqual(weeklyReportMessage(report, heading));
   });
 });
 
@@ -130,7 +94,6 @@ describe('runWeeklyReports', () => {
     body: '今週のまとめ',
     url: 'https://claude.ai/artifact/abc',
     createdAt: '2026-12-06 11:05:00',
-    pushedAt: null,
   };
 
   beforeEach(() => {

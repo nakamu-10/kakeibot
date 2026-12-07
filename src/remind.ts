@@ -57,37 +57,28 @@ const parseUtc = (s: string) => new Date(`${s.replace(' ', 'T')}Z`);
 /** 夜9時の Cron が次に動く日。21時を過ぎていれば次の日 */
 const nextNight = (t: Date) => (jstHour(t) < 21 ? todayJST(t) : addDays(todayJST(t), 1));
 
-/** 夜9時の Cron が送る日。日本時間の21時より前に置かれたらその日、過ぎていれば次の日 */
-export function weeklyReportDeliveryDate(createdAt: string): string {
-  return nextNight(parseUtc(createdAt));
-}
-
 /** 持ち主の定期実行は毎週日曜にふりかえりを作るので、次に届くのは日曜の夜9時（ADR 0025） */
 export function nextWeeklyReportDate(now: Date): string {
   const date = nextNight(now);
   return addDays(date, (7 - new Date(`${date}T00:00:00Z`).getUTCDay()) % 7);
 }
 
-/** トークの「ふりかえり」への返信。いつのものか、いつ届くかを日付で書く */
+/** ふりかえりが扱う週。置いた日か、その前のいちばん近い日曜までの月曜〜日曜。'11/30〜12/6' */
+export function weeklyReportWeek(createdAt: string): string {
+  const placed = todayJST(parseUtc(createdAt));
+  const sunday = addDays(placed, -new Date(`${placed}T00:00:00Z`).getUTCDay());
+  const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  return `${md(addDays(sunday, -6))}〜${md(sunday)}`;
+}
+
+/** トークの「ふりかえり」への返信。どの週のものかを書く。何もなければ、次に届く日を書く */
 export function weeklyReportReply(report: WeeklyReport | null, now: Date): LineMessage {
   if (!report) {
     return text(
       `まだ週のふりかえりが届いていません。次は${dayLabel(nextWeeklyReportDate(now))}の夜9時ごろに届く予定です。`,
     );
   }
-  const placed = dayLabel(todayJST(parseUtc(report.createdAt)));
-  if (report.pushedAt) return weeklyReportMessage(report, `${placed}のふりかえりです。`);
-  const tonight = nextNight(now);
-  // 1週間の期限は、問い合わせた時刻ではなく Cron が動く時刻で決まる
-  if (report.createdAt < weeklyReportCutoff(new Date(`${tonight}T21:00:00+09:00`))) {
-    return weeklyReportMessage(report, `${placed}のふりかえりです。LINE の通知では送れませんでした。`);
-  }
-  // 送れなかったものは毎晩送り直すので、届く日が過ぎていれば次の夜に届く
-  const delivery = weeklyReportDeliveryDate(report.createdAt);
-  return weeklyReportMessage(
-    report,
-    `${dayLabel(delivery > tonight ? delivery : tonight)}の夜9時ごろ届くふりかえりです。`,
-  );
+  return weeklyReportMessage(report, `${weeklyReportWeek(report.createdAt)}の週のふりかえりです。`);
 }
 
 /** 送れなかったふりかえりを送り直すのは、置いてから1週間まで。古いものは次の週のふりかえりに任せる */
