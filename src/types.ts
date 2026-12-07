@@ -44,6 +44,4 @@ export interface WeeklyReport {
   url: string;
   /** UTC の 'YYYY-MM-DD HH:MM:SS' */
   createdAt: string;
-  /** LINE に送った時刻。まだなら null */
-  pushedAt: string | null;
 }
