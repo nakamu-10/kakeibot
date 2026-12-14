@@ -54,6 +54,7 @@ async function runRecord(opts: {
   offlineOnPost?: boolean;
   offlineOnDelete?: boolean;
   deleteStatus?: number;
+  deleteBody?: string;
   /** recordBody を JSON にせず、そのまま返す */
   rawBody?: boolean;
   inWidget?: boolean;
@@ -121,7 +122,8 @@ async function runRecord(opts: {
       }
       this.response.statusCode =
         this.method === 'DELETE' && opts.deleteStatus ? opts.deleteStatus : (opts.recordStatus ?? 200);
-      if (this.method === 'DELETE' && opts.deleteStatus) return Promise.resolve(JSON.stringify({ ok: false }));
+      if (this.method === 'DELETE' && opts.deleteStatus)
+        return Promise.resolve(opts.deleteBody ?? JSON.stringify({ ok: false }));
       if (opts.rawBody) return Promise.resolve(String(opts.recordBody));
       return Promise.resolve(
         JSON.stringify(
@@ -318,6 +320,15 @@ describe('記録のスクリプト', () => {
     });
     expect(run.shown.at(-1)?.message).toContain('10分を過ぎた');
     expect(run.shown.at(-1)?.message).not.toContain('分かりません');
+  });
+
+  it('取り消しの 404 が、サーバーの答えでない（HTML など）ときは、取り消せたか分からないと伝える', async () => {
+    const run = await runRecord({
+      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 1 }, { pick: 0 }],
+      deleteStatus: 404,
+      deleteBody: '<html>not found</html>',
+    });
+    expect(run.shown.at(-1)?.message).toContain('取り消せたか分かりません');
   });
 
   it('ウィジェットに置かれたら、開き方を案内するだけ', async () => {
