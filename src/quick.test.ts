@@ -49,6 +49,18 @@ describe('quickMenu', () => {
     expect(food?.memos.map((m) => m.memo)).toEqual(['m7', 'm6', 'm5', 'm4', 'm3', 'm2']);
   });
 
+  it('親と子で同じメモを使っていたら、多いほう1つだけにする', () => {
+    const menu = quickMenu(cats, [
+      { category: '日用品', memo: '洗剤', count: 1 },
+      { category: '服・雑貨', memo: '洗剤', count: 4 },
+      { category: '日用品', memo: '電池', count: 2 },
+    ]);
+    expect(menu[0].memos).toEqual([
+      { memo: '洗剤', category: '服・雑貨' },
+      { memo: '電池', category: '日用品' },
+    ]);
+  });
+
   it('記録のないカテゴリも、並び順のまま出す', () => {
     expect(quickMenu(cats, []).map((g) => g.name)).toEqual(['食費', '日用品']);
   });

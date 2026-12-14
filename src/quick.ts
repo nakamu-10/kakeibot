@@ -40,9 +40,11 @@ export function quickMenu(
         group: {
           name: top.name,
           children,
+          // 親と子の両方で同じメモを使っていたら、多いほう1つだけにする
           memos: own
             .filter((r) => r.memo)
             .sort((a, b) => b.count - a.count)
+            .filter((r, i, all) => all.findIndex((x) => x.memo === r.memo) === i)
             .slice(0, MAX_MEMOS)
             .map((r) => ({ memo: r.memo, category: r.category })),
         },
@@ -115,7 +117,7 @@ export async function handleRecord(req: Request, env: Env, url: URL): Promise<Re
 
   if (req.method === 'DELETE') {
     const id = Number(url.searchParams.get('id'));
-    if (!Number.isInteger(id)) return widgetJson({ error: 'idを指定してください' }, 400);
+    if (!Number.isInteger(id) || id < 1) return widgetJson({ error: 'idを指定してください' }, 400);
     const deleted = await repo.deleteRecentWidgetEntry(userId, id, UNDO_MINUTES);
     return widgetJson({ ok: deleted }, deleted ? 200 : 404);
   }
@@ -132,6 +134,10 @@ export async function handleRecord(req: Request, env: Env, url: URL): Promise<Re
     date: todayJST(),
     source: 'widget',
   });
-  const data = await loadWidgetData(repo, userId);
-  return widgetJson({ id, category, memo, amount, remaining: remainingOf(data, cats, category) });
+  // 残りが読めなくても記録は残っている。500 を返すと id が渡らず、取り消せない上に、打ち直して二重に記録される
+  const remaining = await loadWidgetData(repo, userId).then(
+    (data) => remainingOf(data, cats, category),
+    () => null,
+  );
+  return widgetJson({ id, category, memo, amount, remaining });
 }
