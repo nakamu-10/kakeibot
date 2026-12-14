@@ -28,12 +28,16 @@ export function quickMenu(
   rows: { category: string; memo: string; count: number }[],
 ): QuickGroup[] {
   const ids = new Set(cats.map((c) => c.id));
+  // 印は子に付いていることもあるので、API が断る基準（savingNames）と同じもので除く
+  const saving = savingNames(cats);
   const tops = orderCategories(cats).filter(
-    (c) => c.type === 'expense' && !c.saving && (c.parentId === 0 || !ids.has(c.parentId)),
+    (c) => c.type === 'expense' && !saving.has(c.name) && (c.parentId === 0 || !ids.has(c.parentId)),
   );
   return tops
     .map((top) => {
-      const children = childrenOf(cats, top.name).map((c) => c.name);
+      const children = childrenOf(cats, top.name)
+        .map((c) => c.name)
+        .filter((name) => !saving.has(name));
       const own = rows.filter((r) => r.category === top.name || children.includes(r.category));
       return {
         usage: own.reduce((sum, r) => sum + r.count, 0),
@@ -48,18 +52,21 @@ export function quickMenu(
     .map((x) => x.group);
 }
 
-/** 親と子の両方で同じメモを使っていたら、回数を足して1つにし、多いほうのカテゴリで記録する */
+/**
+ * 親と子の両方で同じメモを使っていたら、回数を足して1つにし、多いほうのカテゴリで記録する。
+ * DB が返す順は決まっていないので、同じ回数のときは名前の順にして、候補が揺れないようにする
+ */
 function mergeMemos(rows: { category: string; memo: string; count: number }[]): QuickGroup['memos'] {
-  const byMemo = new Map<string, { category: string; best: number; total: number }>();
-  for (const r of rows.filter((x) => x.memo)) {
-    const m = byMemo.get(r.memo) ?? { category: r.category, best: 0, total: 0 };
-    if (r.count > m.best) Object.assign(m, { category: r.category, best: r.count });
-    m.total += r.count;
-    byMemo.set(r.memo, m);
+  const total = new Map<string, number>();
+  const category = new Map<string, string>();
+  const byCount = rows.filter((r) => r.memo).sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+  for (const r of byCount) {
+    total.set(r.memo, (total.get(r.memo) ?? 0) + r.count);
+    if (!category.has(r.memo)) category.set(r.memo, r.category);
   }
-  return [...byMemo.entries()]
-    .sort((a, b) => b[1].total - a[1].total)
-    .map(([memo, m]) => ({ memo, category: m.category }));
+  return [...total]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([memo]) => ({ memo, category: category.get(memo) ?? '' }));
 }
 
 export interface RecordRequest {

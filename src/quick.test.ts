@@ -62,6 +62,24 @@ describe('quickMenu', () => {
     ]);
   });
 
+  it('貯金・投資の印が子に付いていたら、その子は候補に出さない', () => {
+    const withSavingChild = [...cats, cat(6, '積立', 2, true)];
+    const menu = quickMenu(withSavingChild, [{ category: '積立', memo: 'NISA', count: 9 }]);
+    const daily = menu.find((g) => g.name === '日用品');
+    expect(daily?.children).toEqual(['服・雑貨']);
+    expect(daily?.memos).toEqual([]);
+  });
+
+  it('同じ回数のメモは、入ってくる順によらず同じ並びにする', () => {
+    const rows = [
+      { category: '食費', memo: 'パン', count: 2 },
+      { category: '食費', memo: 'うどん', count: 2 },
+    ];
+    const a = quickMenu(cats, rows)[0].memos;
+    const b = quickMenu(cats, [...rows].reverse())[0].memos;
+    expect(a).toEqual(b);
+  });
+
   it('記録のないカテゴリも、並び順のまま出す', () => {
     expect(quickMenu(cats, []).map((g) => g.name)).toEqual(['食費', '日用品']);
   });
