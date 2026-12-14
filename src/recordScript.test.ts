@@ -52,6 +52,9 @@ async function runRecord(opts: {
   recordStatus?: number;
   recordBody?: unknown;
   offlineOnPost?: boolean;
+  offlineOnDelete?: boolean;
+  /** recordBody を JSON にせず、そのまま返す */
+  rawBody?: boolean;
   inWidget?: boolean;
 }) {
   const keychain = new Map<string, string>(
@@ -110,11 +113,13 @@ async function runRecord(opts: {
         body: this.body ? JSON.parse(this.body) : undefined,
       });
       if (this.method === 'POST' && opts.offlineOnPost) return Promise.reject(new Error('offline'));
+      if (this.method === 'DELETE' && opts.offlineOnDelete) return Promise.reject(new Error('offline'));
       if (this.method === 'GET') {
         this.response.statusCode = 200;
         return Promise.resolve(JSON.stringify(opts.quick ?? QUICK));
       }
       this.response.statusCode = opts.recordStatus ?? 200;
+      if (opts.rawBody) return Promise.resolve(String(opts.recordBody));
       return Promise.resolve(
         JSON.stringify(
           opts.recordBody ?? {
@@ -259,7 +264,7 @@ describe('記録のスクリプト', () => {
     });
     expect(run.keychain.has('kakeibot-record-key')).toBe(false);
     expect(run.keychain.has('kakeibot-widget-key')).toBe(true);
-    expect(run.shown.at(-1)?.message).toContain('キーが使えません');
+    expect(run.shown.at(-1)?.message).toContain('記録用のキー（設定の「iPhone からの記録」）が使えません');
   });
 
   it('サーバーの断り文をそのまま出す', async () => {
@@ -277,6 +282,30 @@ describe('記録のスクリプト', () => {
       offlineOnPost: true,
     });
     expect(run.shown.at(-1)?.message).toContain('記録できたか分かりません');
+  });
+
+  it('全角の ￥ も読む', async () => {
+    const run = await runRecord({ answers: [{ pick: 2 }, { pick: 0, typed: '￥1,000' }, { pick: 0 }] });
+    expect(run.calls[1].body).toMatchObject({ amount: 1000 });
+  });
+
+  it('記録の応答が JSON でない 502 のときも、記録できたか分からないと伝える', async () => {
+    const run = await runRecord({
+      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
+      recordStatus: 502,
+      recordBody: '<html>bad gateway</html>',
+      rawBody: true,
+    });
+    expect(run.shown.at(-1)?.message).toContain('記録できたか分かりません');
+  });
+
+  it('取り消しの通信が切れたら、取り消せたか分からないと伝える', async () => {
+    const run = await runRecord({
+      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 1 }, { pick: 0 }],
+      offlineOnDelete: true,
+    });
+    expect(run.shown.at(-1)).toMatchObject({ title: '取り消せませんでした' });
+    expect(run.shown.at(-1)?.message).toContain('取り消せたか分かりません');
   });
 
   it('ウィジェットに置かれたら、開き方を案内するだけ', async () => {

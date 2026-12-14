@@ -5,6 +5,7 @@ const BASE_URL = 'https://line-kakeibo-bot.kocchi.workers.dev/widget';
 // ウィジェットのスクリプトと同じキーを使うので、すでに貼ってあれば聞かれない
 const WIDGET_KEY = 'kakeibot-widget-key';
 const RECORD_KEY = 'kakeibot-record-key';
+// サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
 const MAX_AMOUNT = 10000000;
 
 const yen = (n) => '¥' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -13,7 +14,7 @@ const yen = (n) => '¥' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 function parseAmount(text) {
   const half = text
     .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .replace(/[,，円¥\s]/g, '');
+    .replace(/[,，円¥￥\s]/g, '');
   if (!/^\d+$/.test(half)) return null;
   const n = Number(half);
   return n >= 1 && n <= MAX_AMOUNT ? n : null;
@@ -61,6 +62,21 @@ async function ensureKeys() {
   return true;
 }
 
+const KEY_LABELS = {
+  [WIDGET_KEY]: 'ウィジェットのキー（設定の「iPhone のウィジェット」）',
+  [RECORD_KEY]: '記録用のキー（設定の「iPhone からの記録」）',
+};
+
+/**
+ * 送ったあとに結果が分からないときの文。記録や取り消しが済んでいるかもしれないので、
+ * 開き直して打ち直す前に、履歴を見てもらう
+ */
+function unsure(method) {
+  if (method === 'POST') return '記録できたか分かりません。履歴を見て確かめてください。';
+  if (method === 'DELETE') return '取り消せたか分かりません。履歴を見て確かめてください。';
+  return '読み込めませんでした。電波のよいところで開き直してください。';
+}
+
 /** 読めたら { data }、だめなら画面に出す文を { error } で返す。使えないキーは消して、次に開いたとき貼り直せるようにする */
 async function call(path, keyName, method, body) {
   const req = new Request(BASE_URL + path);
@@ -72,18 +88,14 @@ async function call(path, keyName, method, body) {
   try {
     text = await req.loadString();
   } catch {
-    // 送ったあとに電波が切れると、記録できているかが分からない
-    return {
-      error:
-        method === 'POST'
-          ? '記録できたか分かりません。履歴を見て確かめてください。'
-          : '読み込めませんでした。電波のよいところで開き直してください。',
-    };
+    return { error: unsure(method) };
   }
   const status = req.response.statusCode;
   if (status === 401) {
     Keychain.remove(keyName);
-    return { error: 'キーが使えません。家計簿っとの設定で作り直して、開き直して貼り直してください。' };
+    return {
+      error: `${KEY_LABELS[keyName]}が使えません。家計簿っとの設定で作り直して、開き直して貼り直してください。`,
+    };
   }
   let data = null;
   try {
@@ -91,8 +103,10 @@ async function call(path, keyName, method, body) {
   } catch {
     // 公衆 Wi-Fi のログイン画面などは、200 で HTML を返す
   }
+  if (data && data.error) return { error: data.error };
+  // 502 の HTML などは、サーバーが保存したあとのこともある
   if (status !== 200 || !data)
-    return { error: (data && data.error) || '読み込めませんでした。しばらくして開き直してください。' };
+    return { error: method === 'GET' ? '読み込めませんでした。しばらくして開き直してください。' : unsure(method) };
   return { data };
 }
 
