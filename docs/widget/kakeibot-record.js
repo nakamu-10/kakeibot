@@ -2,8 +2,7 @@
 // 置き方は docs/widget.md にある。
 
 const BASE_URL = 'https://line-kakeibo-bot.kocchi.workers.dev/widget';
-// ウィジェットのスクリプトと同じキーを使うので、すでに貼ってあれば聞かれない
-const WIDGET_KEY = 'kakeibot-widget-key';
+// 記録の候補も記録もこのキーだけで行う。ウィジェットのキーは、予算の残りを読むだけのものなので使わない
 const RECORD_KEY = 'kakeibot-record-key';
 // サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
 const MAX_AMOUNT = 10000000;
@@ -43,29 +42,14 @@ async function askKey(name, title, message) {
   return true;
 }
 
-async function ensureKeys() {
-  if (!Keychain.contains(WIDGET_KEY)) {
-    const ok = await askKey(
-      WIDGET_KEY,
-      'ウィジェットのキー',
-      '家計簿っとの画面の「設定」→「iPhone のウィジェット」で作ったキーを貼ってください。',
-    );
-    if (!ok) return false;
-  }
-  if (!Keychain.contains(RECORD_KEY)) {
-    return askKey(
-      RECORD_KEY,
-      '記録用のキー',
-      '家計簿っとの画面の「設定」→「iPhone からの記録」で作ったキーを貼ってください。',
-    );
-  }
-  return true;
+async function ensureKey() {
+  if (Keychain.contains(RECORD_KEY)) return true;
+  return askKey(
+    RECORD_KEY,
+    '記録用のキー',
+    '家計簿っとの画面の「設定」→「iPhone からの記録」で作ったキーを貼ってください。',
+  );
 }
-
-const KEY_LABELS = {
-  [WIDGET_KEY]: 'ウィジェットのキー（設定の「iPhone のウィジェット」）',
-  [RECORD_KEY]: '記録用のキー（設定の「iPhone からの記録」）',
-};
 
 /**
  * 送ったあとに結果が分からないときの文。記録や取り消しが済んでいるかもしれないので、
@@ -78,10 +62,10 @@ function unsure(method) {
 }
 
 /** 読めたら { data }、だめなら画面に出す文を { error } で返す。使えないキーは消して、次に開いたとき貼り直せるようにする */
-async function call(path, keyName, method, body) {
+async function call(path, method, body) {
   const req = new Request(BASE_URL + path);
   req.method = method;
-  req.headers = { Authorization: 'Bearer ' + Keychain.get(keyName), 'Content-Type': 'application/json' };
+  req.headers = { Authorization: 'Bearer ' + Keychain.get(RECORD_KEY), 'Content-Type': 'application/json' };
   if (body) req.body = JSON.stringify(body);
   req.timeoutInterval = 15;
   let text;
@@ -92,9 +76,10 @@ async function call(path, keyName, method, body) {
   }
   const status = req.response.statusCode;
   if (status === 401) {
-    Keychain.remove(keyName);
+    Keychain.remove(RECORD_KEY);
     return {
-      error: `${KEY_LABELS[keyName]}が使えません。家計簿っとの設定で作り直して、開き直して貼り直してください。`,
+      error:
+        '記録用のキーが使えません。家計簿っとの設定の「iPhone からの記録」で作り直して、開き直して貼り直してください。',
     };
   }
   let data = null;
@@ -196,13 +181,13 @@ async function undoable(rec) {
   alert.addAction('OK');
   alert.addDestructiveAction('取り消す');
   if ((await alert.presentAlert()) !== 1) return;
-  const res = await call(`/record?id=${rec.id}`, RECORD_KEY, 'DELETE');
+  const res = await call(`/record?id=${rec.id}`, 'DELETE');
   await say(res.error ? '取り消せませんでした' : '取り消しました', res.error ?? '');
 }
 
 async function record() {
-  if (!(await ensureKeys())) return;
-  const quick = await call('/quick', WIDGET_KEY, 'GET');
+  if (!(await ensureKey())) return;
+  const quick = await call('/quick', 'GET');
   if (quick.error) return say('家計簿っと', quick.error);
 
   const target = await pickTarget(quick.data.groups);
@@ -210,7 +195,7 @@ async function record() {
   const amount = await askAmount(target.memo ? `${target.memo}（${target.category}）` : target.category);
   if (!amount) return;
 
-  const res = await call('/record', RECORD_KEY, 'POST', { category: target.category, memo: target.memo, amount });
+  const res = await call('/record', 'POST', { category: target.category, memo: target.memo, amount });
   if (res.error) return say('家計簿っと', res.error);
   await undoable(res.data);
 }

@@ -59,9 +59,7 @@ async function runRecord(opts: {
   rawBody?: boolean;
   inWidget?: boolean;
 }) {
-  const keychain = new Map<string, string>(
-    Object.entries(opts.keys ?? { 'kakeibot-widget-key': 'wk', 'kakeibot-record-key': 'rk' }),
-  );
+  const keychain = new Map<string, string>(Object.entries(opts.keys ?? { 'kakeibot-record-key': 'rk' }));
   const shown: Shown[] = [];
   const calls: Call[] = [];
   const answers = [...opts.answers];
@@ -175,7 +173,7 @@ describe('記録のスクリプト', () => {
     expect(run.shown[2].fields).toBe(1);
     expect(run.shown[3].message).toBe('食費の残り ¥8,900');
     expect(run.calls).toEqual([
-      { method: 'GET', path: '/quick', auth: 'Bearer wk', body: undefined },
+      { method: 'GET', path: '/quick', auth: 'Bearer rk', body: undefined },
       { method: 'POST', path: '/record', auth: 'Bearer rk', body: { category: '食費', memo: 'ランチ', amount: 800 } },
     ]);
   });
@@ -245,17 +243,10 @@ describe('記録のスクリプト', () => {
   it('キーがなければ貼ってもらい、Keychain に置く。貼らなければ何もしない', async () => {
     const run = await runRecord({
       keys: {},
-      answers: [
-        { pick: 0, typed: 'wk2' },
-        { pick: 0, typed: 'rk2' },
-        { pick: 2 },
-        { pick: 0, typed: '1' },
-        { pick: 0 },
-      ],
+      answers: [{ pick: 0, typed: 'rk2' }, { pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
     });
-    expect(run.keychain.get('kakeibot-widget-key')).toBe('wk2');
     expect(run.keychain.get('kakeibot-record-key')).toBe('rk2');
-    expect(run.calls[1].auth).toBe('Bearer rk2');
+    expect(run.calls.map((c) => c.auth)).toEqual(['Bearer rk2', 'Bearer rk2']);
 
     const skipped = await runRecord({ keys: {}, answers: [{ pick: -1 }] });
     expect(skipped.calls).toEqual([]);
@@ -268,8 +259,7 @@ describe('記録のスクリプト', () => {
       recordBody: { error: 'unauthorized' },
     });
     expect(run.keychain.has('kakeibot-record-key')).toBe(false);
-    expect(run.keychain.has('kakeibot-widget-key')).toBe(true);
-    expect(run.shown.at(-1)?.message).toContain('記録用のキー（設定の「iPhone からの記録」）が使えません');
+    expect(run.shown.at(-1)?.message).toContain('記録用のキーが使えません');
   });
 
   it('サーバーの断り文をそのまま出す', async () => {
