@@ -54,6 +54,7 @@ async function runRecord(opts: {
   offlineOnPost?: boolean;
   offlineOnDelete?: boolean;
   deleteStatus?: number;
+  quickStatus?: number;
   deleteBody?: string;
   /** recordBody を JSON にせず、そのまま返す */
   rawBody?: boolean;
@@ -115,7 +116,7 @@ async function runRecord(opts: {
       if (this.method === 'POST' && opts.offlineOnPost) return Promise.reject(new Error('offline'));
       if (this.method === 'DELETE' && opts.offlineOnDelete) return Promise.reject(new Error('offline'));
       if (this.method === 'GET') {
-        this.response.statusCode = 200;
+        this.response.statusCode = opts.quickStatus ?? 200;
         return Promise.resolve(JSON.stringify(opts.quick ?? QUICK));
       }
       this.response.statusCode =
@@ -259,6 +260,13 @@ describe('記録のスクリプト', () => {
       recordBody: { error: 'unauthorized' },
     });
     expect(run.keychain.has('kakeibot-record-key')).toBe(false);
+    expect(run.shown.at(-1)?.message).toContain('記録用のキーが使えません');
+  });
+
+  it('候補を読むときにキーが使えないと言われたら、そのキーを消して貼り直してもらう', async () => {
+    const run = await runRecord({ answers: [{ pick: 0 }], quickStatus: 401 });
+    expect(run.keychain.has('kakeibot-record-key')).toBe(false);
+    expect(run.calls.map((c) => c.method)).toEqual(['GET']);
     expect(run.shown.at(-1)?.message).toContain('記録用のキーが使えません');
   });
 

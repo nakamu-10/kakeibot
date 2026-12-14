@@ -96,7 +96,7 @@ export function parseRecordRequest(
   if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1 || amount > MAX_AMOUNT) {
     return { ok: false, error: '金額は1円以上の整数にしてください' };
   }
-  // 絵文字などは2つ分の長さなので、文字の単位で切って、途中で壊さない
+  // 絵文字などは2つ分の長さなので、コードポイントの単位で切る。国旗や ZWJ の絵文字は途中で切れうるが、100文字を超えるメモは想定していない
   const memo = typeof b.memo === 'string' ? Array.from(b.memo.trim()).slice(0, 100).join('') : '';
   return { ok: true, value: { category, memo, amount } };
 }
