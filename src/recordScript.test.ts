@@ -207,9 +207,8 @@ describe('記録のスクリプト', () => {
       { method: 'GET', path: '/quick', auth: 'Bearer rk', body: undefined },
       { method: 'POST', path: '/record', auth: 'Bearer rk', body: { category: '食費', memo: 'ランチ', amount: 800 } },
     ]);
-    const [start, result] = screens(run.evals);
-    expect(start).toBe(`start(${JSON.stringify(QUICK.groups)})`);
-    expect(result).toBe(
+    expect(run.pages[0]).toContain(`<script>start(${JSON.stringify(QUICK.groups)});</script>`);
+    expect(screens(run.evals)[0]).toBe(
       `showResult(${JSON.stringify({ id: 7, title: 'ランチ（食費） ¥800', message: '食費の残り ¥8,900' })})`,
     );
   });
@@ -222,7 +221,7 @@ describe('記録のスクリプト', () => {
 
   it('画面の script は、構文として読める', async () => {
     const run = await runRecord({ messages: [] });
-    const code = /<script>([\s\S]*)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+    const code = /<script>([\s\S]*?)<\/script>/.exec(run.pages[0])?.[1] ?? '';
     expect(code).toContain('function showCategories');
     const compile = (() => {}).constructor as new (source: string) => unknown;
     expect(() => new compile(code)).not.toThrow();
@@ -236,10 +235,12 @@ describe('記録のスクリプト', () => {
   describe('画面の数字キー', () => {
     const nextAmount = async () => {
       const run = await runRecord({ messages: [] });
-      const code = /<script>([\s\S]*)<\/script>/.exec(run.pages[0])?.[1] ?? '';
-      const compile = (() => {}).constructor as new (...args: string[]) => (document: unknown) => unknown;
-      const factory = new compile('document', `${code}\nreturn nextAmount;`);
-      return factory({ getElementById: () => ({}) }) as (
+      const code = /<script>([\s\S]*?)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+      const compile = (() => {}).constructor as new (
+        ...args: string[]
+      ) => (document: unknown, window: unknown) => unknown;
+      const factory = new compile('document', 'window', `${code}\nreturn nextAmount;`);
+      return factory({ getElementById: () => ({}) }, {}) as (
         current: number,
         key: string,
       ) => { amount: number; limited: boolean };
@@ -274,7 +275,7 @@ describe('記録のスクリプト', () => {
       recordBody: { id: 3, category: '交通費', memo: '', amount: 320, remaining: null },
     });
     expect(run.calls[1].body).toEqual({ category: '交通費', memo: '', amount: 320 });
-    expect(screens(run.evals)[1]).toBe(`showResult(${JSON.stringify({ id: 3, title: '交通費 ¥320', message: '' })})`);
+    expect(screens(run.evals)[0]).toBe(`showResult(${JSON.stringify({ id: 3, title: '交通費 ¥320', message: '' })})`);
   });
 
   it('途中で閉じたら、何も記録しない', async () => {
@@ -299,7 +300,7 @@ describe('記録のスクリプト', () => {
         remaining: { name: '交通費', budget: 1000, spent: 1500 },
       },
     });
-    expect(screens(over.evals)[1]).toContain('交通費は ¥500 超過しています');
+    expect(screens(over.evals)[0]).toContain('交通費は ¥500 超過しています');
   });
 
   it('キーがなければ貼ってもらい、Keychain に置く。貼らなければ何もしない', async () => {
@@ -315,7 +316,7 @@ describe('記録のスクリプト', () => {
   it('記録でキーが使えないと言われたら、そのキーを消して、画面に伝える', async () => {
     const run = await runRecord({ messages: [RECORD], recordStatus: 401, recordBody: { error: 'unauthorized' } });
     expect(run.keychain.has('kakeibot-record-key')).toBe(false);
-    expect(screens(run.evals)[1]).toContain('記録用のキーが使えません');
+    expect(screens(run.evals)[0]).toContain('記録用のキーが使えません');
   });
 
   it('候補を読むときにキーが使えないと言われたら、画面を出さずに、キーを消して貼り直してもらう', async () => {
@@ -332,12 +333,12 @@ describe('記録のスクリプト', () => {
       recordStatus: 400,
       recordBody: { error: 'カテゴリが見つかりません' },
     });
-    expect(screens(run.evals)[1]).toContain('カテゴリが見つかりません');
+    expect(screens(run.evals)[0]).toContain('カテゴリが見つかりません');
   });
 
   it('送ったあとに電波が切れたら、記録できたか分からないと伝える', async () => {
     const run = await runRecord({ messages: [RECORD], offlineOnPost: true });
-    expect(screens(run.evals)[1]).toContain('記録できたか分かりません');
+    expect(screens(run.evals)[0]).toContain('記録できたか分かりません');
   });
 
   it('記録の応答が JSON でない 502 のときも、記録できたか分からないと伝える', async () => {
@@ -347,7 +348,7 @@ describe('記録のスクリプト', () => {
       recordBody: '<html>bad gateway</html>',
       rawBody: true,
     });
-    expect(screens(run.evals)[1]).toContain('記録できたか分かりません');
+    expect(screens(run.evals)[0]).toContain('記録できたか分かりません');
   });
 
   it('取り消しの通信が切れたら、取り消せたか分からないと伝える', async () => {

@@ -124,6 +124,10 @@ h1{font-size:20px;margin:0;font-weight:700}
 </style></head>
 <body><div id="app"></div>
 <script>
+// 画面の中で起きたエラーは、画面に出す（実機では、ログが画面の後ろに隠れる）
+window.onerror = function (message) {
+  document.body.textContent = '画面でエラーが起きました：' + message;
+};
 // サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
 var MAX_AMOUNT = 10000000;
 var groups = [], amount = 0, busy = false, queue = [], waiting = null;
@@ -303,11 +307,11 @@ async function record() {
   if (quick.error) return say('家計簿っと', quick.error);
 
   const view = new WebView();
-  await view.loadHTML(PAGE);
+  // 最初のデータは HTML に入れて、画面が読み込まれたときに自分で出す。開いた直後に送ると、実機で届かず真っ黒になった
+  await view.loadHTML(`${PAGE}<script>start(${json(quick.data.groups)});</script>`);
   // 閉じられたら、待っている通信より先にここで終わる
   const closed = view.present(true).then(() => null);
   const run = (js, wait = false) => Promise.race([closed, view.evaluateJavaScript(js, wait)]);
-  await run(`start(${json(quick.data.groups)})`);
   for (;;) {
     const msg = await run('pull(completion)', true);
     if (!msg) return;
