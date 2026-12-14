@@ -16,6 +16,9 @@ interface Answer {
   typed?: string;
 }
 
+/** 画面から Scriptable に届く操作 */
+type Message = { type: 'record'; category: string; memo: string; amount: number } | { type: 'undo'; id: number };
+
 interface Call {
   method: string;
   path: string;
@@ -46,7 +49,8 @@ const QUICK = {
 };
 
 async function runRecord(opts: {
-  answers: Answer[];
+  answers?: Answer[];
+  messages?: Message[];
   keys?: Record<string, string>;
   quick?: unknown;
   recordStatus?: number;
@@ -63,7 +67,10 @@ async function runRecord(opts: {
   const keychain = new Map<string, string>(Object.entries(opts.keys ?? { 'kakeibot-record-key': 'rk' }));
   const shown: Shown[] = [];
   const calls: Call[] = [];
-  const answers = [...opts.answers];
+  const answers = [...(opts.answers ?? [])];
+  const messages = [...(opts.messages ?? [])];
+  const evals: string[] = [];
+  const pages: string[] = [];
   let typed = '';
   class Alert {
     title = '';
@@ -137,9 +144,31 @@ async function runRecord(opts: {
       );
     }
   }
+  class WebView {
+    private close: () => void = () => {};
+    loadHTML(html: string) {
+      pages.push(html);
+      return Promise.resolve();
+    }
+    present() {
+      return new Promise<void>((resolve) => {
+        this.close = resolve;
+      });
+    }
+    evaluateJavaScript(js: string) {
+      evals.push(js);
+      if (js !== 'pull(completion)') return Promise.resolve(undefined);
+      const next = messages.shift();
+      if (next) return Promise.resolve(next);
+      // 操作が尽きたら、画面を閉じたことにする。閉じた画面の通信は返ってこない
+      this.close();
+      return new Promise(() => {});
+    }
+  }
   let widgetSet = false;
   const globals: Record<string, unknown> = {
     Alert,
+    WebView,
     Request,
     ListWidget: class {
       addText() {}
@@ -162,69 +191,66 @@ async function runRecord(opts: {
     ...args: string[]
   ) => (...values: unknown[]) => Promise<void>;
   await new AsyncFunction(...Object.keys(globals), script)(...Object.values(globals));
-  return { shown, calls, keychain, leftover: answers.length, widgetSet };
+  return { shown, calls, keychain, leftover: answers.length, widgetSet, evals, pages };
 }
 
+const RECORD = { type: 'record', category: '食費', memo: 'ランチ', amount: 800 } as const;
+const UNDO = { type: 'undo', id: 7 } as const;
+
+/** 画面に渡した JavaScript のうち、画面を切り替える呼び出しだけを返す */
+const screens = (evals: string[]) => evals.filter((e) => e !== 'pull(completion)');
+
 describe('記録のスクリプト', () => {
-  it('カテゴリ → メモ → 金額の順に選んで記録し、残りを出す', async () => {
-    const run = await runRecord({ answers: [{ pick: 0 }, { pick: 0 }, { pick: 0, typed: '800' }, { pick: 0 }] });
-    expect(run.shown.map((s) => s.title)).toEqual(['カテゴリ', '食費', 'ランチ（食費）', '✓ ランチ（食費） ¥800']);
-    expect(run.shown[0].actions).toEqual(['食費', '日用品', '交通費']);
-    expect(run.shown[1].actions).toEqual(['ランチ', 'コンビニ', 'メモなし']);
-    expect(run.shown[2].fields).toBe(1);
-    expect(run.shown[3].message).toBe('食費の残り ¥8,900');
+  it('候補を読んで画面に渡し、記録して、残りを画面に出す', async () => {
+    const run = await runRecord({ messages: [RECORD] });
     expect(run.calls).toEqual([
       { method: 'GET', path: '/quick', auth: 'Bearer rk', body: undefined },
       { method: 'POST', path: '/record', auth: 'Bearer rk', body: { category: '食費', memo: 'ランチ', amount: 800 } },
     ]);
+    const [start, result] = screens(run.evals);
+    expect(start).toBe(`start(${JSON.stringify(QUICK.groups)})`);
+    expect(result).toBe(
+      `showResult(${JSON.stringify({ id: 7, title: 'ランチ（食費） ¥800', message: '食費の残り ¥8,900' })})`,
+    );
   });
 
-  it('メモも子もないカテゴリは、すぐ金額を聞く', async () => {
-    const run = await runRecord({ answers: [{ pick: 2 }, { pick: 0, typed: '320' }, { pick: 0 }] });
-    expect(run.shown.map((s) => s.title).slice(0, 2)).toEqual(['カテゴリ', '交通費']);
+  it('画面の中身は、WebView にだけ渡す（Alert のメニューは出さない）', async () => {
+    const run = await runRecord({ messages: [RECORD] });
+    expect(run.pages).toHaveLength(1);
+    expect(run.shown).toEqual([]);
+  });
+
+  it('画面の script は、構文として読める', async () => {
+    const run = await runRecord({ messages: [] });
+    const code = /<script>([\s\S]*)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+    expect(code).toContain('function showCategories');
+    const compile = (() => {}).constructor as new (source: string) => unknown;
+    expect(() => new compile(code)).not.toThrow();
+  });
+
+  it('メモなしの記録は、カテゴリだけで書く', async () => {
+    const run = await runRecord({
+      messages: [{ type: 'record', category: '交通費', memo: '', amount: 320 }],
+      recordBody: { id: 3, category: '交通費', memo: '', amount: 320, remaining: null },
+    });
     expect(run.calls[1].body).toEqual({ category: '交通費', memo: '', amount: 320 });
+    expect(screens(run.evals)[1]).toBe(`showResult(${JSON.stringify({ id: 3, title: '交通費 ¥320', message: '' })})`);
   });
 
-  it('子を選ぶと、その子のメモを選べ、子のカテゴリで記録する', async () => {
-    const run = await runRecord({
-      answers: [{ pick: 1 }, { pick: 2 }, { pick: 0 }, { pick: 0, typed: '500' }, { pick: 0 }],
-    });
-    expect(run.shown[1].actions).toEqual(['洗剤', '靴下（服・雑貨）', '服・雑貨 ▸', 'メモなし']);
-    expect(run.shown[2].actions).toEqual(['靴下', 'メモなし']);
-    expect(run.calls[1].body).toEqual({ category: '服・雑貨', memo: '靴下', amount: 500 });
-  });
-
-  it('メモなしを選ぶと、親のカテゴリでメモなしに記録する', async () => {
-    const run = await runRecord({ answers: [{ pick: 0 }, { pick: 2 }, { pick: 0, typed: '100' }, { pick: 0 }] });
-    expect(run.calls[1].body).toEqual({ category: '食費', memo: '', amount: 100 });
-  });
-
-  it('全角の数字やカンマも読み、数字でなければ聞き直す', async () => {
-    const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: 'あ' }, { pick: 0, typed: '１,２００円' }, { pick: 0 }],
-    });
-    expect(run.shown[2].message).toBe('1円以上の数字で入れてください。');
-    expect(run.calls[1].body).toMatchObject({ amount: 1200 });
-  });
-
-  it('途中でやめたら、何も記録しない', async () => {
-    for (const answers of [[{ pick: -1 }], [{ pick: 0 }, { pick: -1 }], [{ pick: 2 }, { pick: -1 }]]) {
-      const run = await runRecord({ answers });
-      expect(run.calls.map((c) => c.method)).toEqual(['GET']);
-    }
+  it('途中で閉じたら、何も記録しない', async () => {
+    const run = await runRecord({ messages: [] });
+    expect(run.calls.map((c) => c.method)).toEqual(['GET']);
   });
 
   it('「取り消す」を押すと、記録した id を消す', async () => {
-    const run = await runRecord({
-      answers: [{ pick: 0 }, { pick: 0 }, { pick: 0, typed: '800' }, { pick: 1 }, { pick: 0 }],
-    });
+    const run = await runRecord({ messages: [RECORD, UNDO] });
     expect(run.calls[2]).toEqual({ method: 'DELETE', path: '/record?id=7', auth: 'Bearer rk', body: undefined });
-    expect(run.shown.at(-1)?.title).toBe('取り消しました');
+    expect(screens(run.evals).at(-1)).toBe(`showNotice(${JSON.stringify('取り消しました')}, "")`);
   });
 
   it('予算を超えたら「超過」と書き、予算がなければ残りは書かない', async () => {
     const over = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
+      messages: [{ type: 'record', category: '交通費', memo: '', amount: 1 }],
       recordBody: {
         id: 1,
         category: '交通費',
@@ -233,105 +259,84 @@ describe('記録のスクリプト', () => {
         remaining: { name: '交通費', budget: 1000, spent: 1500 },
       },
     });
-    expect(over.shown.at(-1)?.message).toBe('交通費は ¥500 超過しています');
-    const none = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
-      recordBody: { id: 1, category: '交通費', memo: '', amount: 1, remaining: null },
-    });
-    expect(none.shown.at(-1)?.message).toBe('');
+    expect(screens(over.evals)[1]).toContain('交通費は ¥500 超過しています');
   });
 
   it('キーがなければ貼ってもらい、Keychain に置く。貼らなければ何もしない', async () => {
-    const run = await runRecord({
-      keys: {},
-      answers: [{ pick: 0, typed: 'rk2' }, { pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
-    });
+    const run = await runRecord({ keys: {}, answers: [{ pick: 0, typed: 'rk2' }], messages: [RECORD] });
     expect(run.keychain.get('kakeibot-record-key')).toBe('rk2');
     expect(run.calls.map((c) => c.auth)).toEqual(['Bearer rk2', 'Bearer rk2']);
 
     const skipped = await runRecord({ keys: {}, answers: [{ pick: -1 }] });
     expect(skipped.calls).toEqual([]);
+    expect(skipped.pages).toEqual([]);
   });
 
-  it('キーが使えないと言われたら、そのキーを消して貼り直してもらう', async () => {
-    const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
-      recordStatus: 401,
-      recordBody: { error: 'unauthorized' },
-    });
+  it('記録でキーが使えないと言われたら、そのキーを消して、画面に伝える', async () => {
+    const run = await runRecord({ messages: [RECORD], recordStatus: 401, recordBody: { error: 'unauthorized' } });
     expect(run.keychain.has('kakeibot-record-key')).toBe(false);
-    expect(run.shown.at(-1)?.message).toContain('記録用のキーが使えません');
+    expect(screens(run.evals)[1]).toContain('記録用のキーが使えません');
   });
 
-  it('候補を読むときにキーが使えないと言われたら、そのキーを消して貼り直してもらう', async () => {
+  it('候補を読むときにキーが使えないと言われたら、画面を出さずに、キーを消して貼り直してもらう', async () => {
     const run = await runRecord({ answers: [{ pick: 0 }], quickStatus: 401 });
     expect(run.keychain.has('kakeibot-record-key')).toBe(false);
     expect(run.calls.map((c) => c.method)).toEqual(['GET']);
+    expect(run.pages).toEqual([]);
     expect(run.shown.at(-1)?.message).toContain('記録用のキーが使えません');
   });
 
   it('サーバーの断り文をそのまま出す', async () => {
     const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
+      messages: [RECORD],
       recordStatus: 400,
       recordBody: { error: 'カテゴリが見つかりません' },
     });
-    expect(run.shown.at(-1)?.message).toBe('カテゴリが見つかりません');
+    expect(screens(run.evals)[1]).toContain('カテゴリが見つかりません');
   });
 
   it('送ったあとに電波が切れたら、記録できたか分からないと伝える', async () => {
-    const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
-      offlineOnPost: true,
-    });
-    expect(run.shown.at(-1)?.message).toContain('記録できたか分かりません');
-  });
-
-  it('全角の ￥ も読む', async () => {
-    const run = await runRecord({ answers: [{ pick: 2 }, { pick: 0, typed: '￥1,000' }, { pick: 0 }] });
-    expect(run.calls[1].body).toMatchObject({ amount: 1000 });
+    const run = await runRecord({ messages: [RECORD], offlineOnPost: true });
+    expect(screens(run.evals)[1]).toContain('記録できたか分かりません');
   });
 
   it('記録の応答が JSON でない 502 のときも、記録できたか分からないと伝える', async () => {
     const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 0 }],
+      messages: [RECORD],
       recordStatus: 502,
       recordBody: '<html>bad gateway</html>',
       rawBody: true,
     });
-    expect(run.shown.at(-1)?.message).toContain('記録できたか分かりません');
+    expect(screens(run.evals)[1]).toContain('記録できたか分かりません');
   });
 
   it('取り消しの通信が切れたら、取り消せたか分からないと伝える', async () => {
-    const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 1 }, { pick: 0 }],
-      offlineOnDelete: true,
-    });
-    expect(run.shown.at(-1)).toMatchObject({ title: '取り消せませんでした' });
-    expect(run.shown.at(-1)?.message).toContain('取り消せたか分かりません');
+    const run = await runRecord({ messages: [RECORD, UNDO], offlineOnDelete: true });
+    const last = screens(run.evals).at(-1);
+    expect(last).toContain('取り消せませんでした');
+    expect(last).toContain('取り消せたか分かりません');
   });
 
   it('取り消しが 404 なら、通信の失敗ではなく、取り消せなかったと伝える', async () => {
-    const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 1 }, { pick: 0 }],
-      deleteStatus: 404,
-    });
-    expect(run.shown.at(-1)?.message).toContain('10分を過ぎた');
-    expect(run.shown.at(-1)?.message).not.toContain('分かりません');
+    const run = await runRecord({ messages: [RECORD, UNDO], deleteStatus: 404 });
+    const last = screens(run.evals).at(-1);
+    expect(last).toContain('10分を過ぎた');
+    expect(last).not.toContain('分かりません');
   });
 
   it('取り消しの 404 が、サーバーの答えでない（HTML など）ときは、取り消せたか分からないと伝える', async () => {
     const run = await runRecord({
-      answers: [{ pick: 2 }, { pick: 0, typed: '1' }, { pick: 1 }, { pick: 0 }],
+      messages: [RECORD, UNDO],
       deleteStatus: 404,
       deleteBody: '<html>not found</html>',
     });
-    expect(run.shown.at(-1)?.message).toContain('取り消せたか分かりません');
+    expect(screens(run.evals).at(-1)).toContain('取り消せたか分かりません');
   });
 
   it('ウィジェットに置かれたら、開き方を案内するだけ', async () => {
-    const run = await runRecord({ answers: [], inWidget: true });
+    const run = await runRecord({ inWidget: true });
     expect(run.widgetSet).toBe(true);
     expect(run.calls).toEqual([]);
+    expect(run.pages).toEqual([]);
   });
 });
