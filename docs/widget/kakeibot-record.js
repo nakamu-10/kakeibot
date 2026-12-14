@@ -126,7 +126,10 @@ h1{font-size:20px;margin:0;font-weight:700}
 <script>
 // 画面の中で起きたエラーは、画面に出す（実機では、ログが画面の後ろに隠れる）
 window.onerror = function (message) {
-  document.body.textContent = '画面でエラーが起きました：' + message;
+  var note = document.createElement('p');
+  note.className = 'hint';
+  note.textContent = '画面でエラーが起きました：' + message;
+  document.body.appendChild(note);
 };
 // サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
 var MAX_AMOUNT = 10000000;
@@ -274,7 +277,8 @@ function showNotice(title, message, ok) {
 }
 </script></body></html>`;
 
-const json = (value) => JSON.stringify(value);
+// <script> の中にも埋めるので、</script> で終わらないように < を逃がす
+const json = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 
 const remainingText = (r) => {
   if (!r) return '';

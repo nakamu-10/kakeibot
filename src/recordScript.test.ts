@@ -269,6 +269,34 @@ describe('記録のスクリプト', () => {
     });
   });
 
+  it('候補に </script> が入っていても、画面の script を終わらせない', async () => {
+    const run = await runRecord({
+      messages: [],
+      quick: { groups: [{ name: 'a</script><b>', children: [], memos: [] }] },
+    });
+    const tail = run.pages[0].slice(run.pages[0].lastIndexOf('<script>'));
+    expect(tail.match(/<\/script>/g)).toHaveLength(1);
+    expect(tail).toContain('a\\u003c/script>\\u003cb>');
+  });
+
+  it('画面でエラーが起きたら、画面を消さずに、エラーの文を足す', async () => {
+    const run = await runRecord({ messages: [] });
+    const code = /<script>([\s\S]*?)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+    const added: { textContent: string }[] = [];
+    const body = { textContent: '画面', appendChild: (e: { textContent: string }) => added.push(e) };
+    const win: { onerror?: (message: string) => void } = {};
+    const compile = (() => {}).constructor as new (
+      ...args: string[]
+    ) => (document: unknown, window: unknown) => unknown;
+    new compile('document', 'window', code)(
+      { getElementById: () => ({}), body, createElement: () => ({ textContent: '', className: '' }) },
+      win,
+    );
+    win.onerror?.('boom');
+    expect(body.textContent).toBe('画面');
+    expect(added.map((e) => e.textContent)).toEqual(['画面でエラーが起きました：boom']);
+  });
+
   it('メモなしの記録は、カテゴリだけで書く', async () => {
     const run = await runRecord({
       messages: [{ type: 'record', category: '交通費', memo: '', amount: 320 }],
