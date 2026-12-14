@@ -1,0 +1,137 @@
+import type { Category, Env } from './types';
+import { Repo } from './db';
+import { childrenOf, orderCategories, parentName } from './category';
+import { bearerKey, hashWidgetKey, loadWidgetData, widgetJson, type Remaining } from './widget';
+import { todayJST } from './util';
+
+/** 候補にする期間。これより前の書き方は、今の使い方と合わないことが多い */
+const QUICK_DAYS = 60;
+const MAX_MEMOS = 6;
+/** 取り消せる時間。押し間違いを戻すためで、あとから記録を消すためではない */
+const UNDO_MINUTES = 10;
+const MAX_AMOUNT = 10_000_000;
+
+export interface QuickGroup {
+  name: string;
+  /** 子カテゴリの名前（並び順） */
+  children: string[];
+  /** よく書いたメモ。category は、そのメモで記録するカテゴリ（子のこともある） */
+  memos: { memo: string; category: string }[];
+}
+
+/**
+ * 記録の候補。親カテゴリを、最近の記録が多い順に並べ、それぞれによく書いたメモを添える（ADR 0027）。
+ * 貯金・投資の印のカテゴリは、支出として気軽に押せないので出さない
+ */
+export function quickMenu(
+  cats: Pick<Category, 'id' | 'name' | 'type' | 'sort' | 'parentId' | 'saving'>[],
+  rows: { category: string; memo: string; count: number }[],
+): QuickGroup[] {
+  const ids = new Set(cats.map((c) => c.id));
+  const tops = orderCategories(cats).filter(
+    (c) => c.type === 'expense' && !c.saving && (c.parentId === 0 || !ids.has(c.parentId)),
+  );
+  return tops
+    .map((top) => {
+      const children = childrenOf(cats, top.name).map((c) => c.name);
+      const own = rows.filter((r) => r.category === top.name || children.includes(r.category));
+      return {
+        usage: own.reduce((sum, r) => sum + r.count, 0),
+        group: {
+          name: top.name,
+          children,
+          memos: own
+            .filter((r) => r.memo)
+            .sort((a, b) => b.count - a.count)
+            .slice(0, MAX_MEMOS)
+            .map((r) => ({ memo: r.memo, category: r.category })),
+        },
+      };
+    })
+    .sort((a, b) => b.usage - a.usage)
+    .map((x) => x.group);
+}
+
+export interface RecordRequest {
+  category: string;
+  memo: string;
+  amount: number;
+}
+
+/** 記録の依頼を確かめる。支出のカテゴリだけ。金額は1円以上の整数 */
+export function parseRecordRequest(
+  body: unknown,
+  cats: Pick<Category, 'name' | 'type'>[],
+): { ok: true; value: RecordRequest } | { ok: false; error: string } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const category = typeof b.category === 'string' ? b.category : '';
+  if (!cats.some((c) => c.type === 'expense' && c.name === category)) {
+    return { ok: false, error: 'カテゴリが見つかりません' };
+  }
+  const amount = b.amount;
+  if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1 || amount > MAX_AMOUNT) {
+    return { ok: false, error: '金額は1円以上の整数にしてください' };
+  }
+  const memo = typeof b.memo === 'string' ? b.memo.trim().slice(0, 100) : '';
+  return { ok: true, value: { category, memo, amount } };
+}
+
+/** 記録したカテゴリが入っている親の、予算の残り。予算がなければ null */
+export function remainingOf(
+  data: { categories: Remaining[] },
+  cats: Pick<Category, 'id' | 'name' | 'parentId'>[],
+  category: string,
+): Remaining | null {
+  const group = parentName(cats, category) ?? category;
+  return data.categories.find((c) => c.name === group) ?? null;
+}
+
+async function userIdByKey(req: Request, lookup: (hash: string) => Promise<string | null>): Promise<string | null> {
+  const key = bearerKey(req.headers.get('authorization'));
+  return key ? lookup(await hashWidgetKey(key)) : null;
+}
+
+/** GET /widget/quick。ウィジェットのキーで、記録の候補を読む */
+export async function handleQuick(req: Request, env: Env): Promise<Response> {
+  if (req.method !== 'GET') return widgetJson({ error: 'method not allowed' }, 405);
+  const repo = new Repo(env.DB);
+  const userId = await userIdByKey(req, (h) => repo.userIdByWidgetKey(h));
+  if (!userId) return widgetJson({ error: 'unauthorized' }, 401);
+
+  const from = todayJST(new Date(Date.now() - QUICK_DAYS * 86_400_000));
+  const [cats, rows] = await Promise.all([repo.categories(userId), repo.memoCounts(userId, from)]);
+  return widgetJson({ groups: quickMenu(cats, rows) });
+}
+
+/**
+ * POST /widget/record は支出を1件記録し、DELETE /widget/record?id= は記録して間もないものを取り消す。
+ * 使うのは記録用のキーだけで、読み取り用のキーでは記録できない（ADR 0027）
+ */
+export async function handleRecord(req: Request, env: Env, url: URL): Promise<Response> {
+  if (req.method !== 'POST' && req.method !== 'DELETE') return widgetJson({ error: 'method not allowed' }, 405);
+  const repo = new Repo(env.DB);
+  const userId = await userIdByKey(req, (h) => repo.userIdByRecordKey(h));
+  if (!userId) return widgetJson({ error: 'unauthorized' }, 401);
+
+  if (req.method === 'DELETE') {
+    const id = Number(url.searchParams.get('id'));
+    if (!Number.isInteger(id)) return widgetJson({ error: 'idを指定してください' }, 400);
+    const deleted = await repo.deleteRecentWidgetEntry(userId, id, UNDO_MINUTES);
+    return widgetJson({ ok: deleted }, deleted ? 200 : 404);
+  }
+
+  const cats = await repo.categories(userId);
+  const parsed = parseRecordRequest(await req.json().catch(() => null), cats);
+  if (!parsed.ok) return widgetJson({ error: parsed.error }, 400);
+  const { category, memo, amount } = parsed.value;
+  const id = await repo.addEntry(userId, {
+    type: 'expense',
+    category,
+    amount,
+    memo,
+    date: todayJST(),
+    source: 'widget',
+  });
+  const data = await loadWidgetData(repo, userId);
+  return widgetJson({ id, category, memo, amount, remaining: remainingOf(data, cats, category) });
+}

@@ -22,7 +22,7 @@ export function canSetDefaultPayment(id: number, accounts: Account[]): boolean {
 
 /** いつもの支払い方法を付ける記録か。人が払った支出だけで、給料日や固定費の自動記録には付けない */
 export function usesDefaultPayment(type: EntryType, source: string): boolean {
-  return type === 'expense' && ['text', 'receipt', 'app', 'ai'].includes(source);
+  return type === 'expense' && ['text', 'receipt', 'app', 'ai', 'widget'].includes(source);
 }
 
 /** 比べるために、全角と半角・大文字と小文字をそろえ、続いた空白を1つにする */
