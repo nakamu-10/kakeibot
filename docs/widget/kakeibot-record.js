@@ -124,6 +124,8 @@ h1{font-size:20px;margin:0;font-weight:700}
 </style></head>
 <body><div id="app"></div>
 <script>
+// サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
+var MAX_AMOUNT = 10000000;
 var groups = [], amount = 0, busy = false, queue = [], waiting = null;
 var app = document.getElementById('app');
 
@@ -143,6 +145,12 @@ function button(cls, text, onclick) {
   var b = el('button', cls, text);
   b.onclick = onclick;
   return b;
+}
+/** 数字キーを押したあとの金額。上限を超えるときは、金額を変えずに limited を true にする */
+function nextAmount(current, key) {
+  if (key === '⌫') return { amount: Math.floor(current / 10), limited: false };
+  var next = current * Math.pow(10, key.length) + Number(key);
+  return next > MAX_AMOUNT ? { amount: current, limited: true } : { amount: next, limited: false };
 }
 function yen(n) { return '¥' + String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ','); }
 function reset(title, onBack) {
@@ -208,10 +216,10 @@ function askAmount(target, onBack) {
   var keys = el('div', 'keys');
   ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].forEach(function (k) {
     keys.appendChild(button('key', k, function () {
-      if (k === '⌫') amount = Math.floor(amount / 10);
-      else if (amount * Math.pow(10, k.length) + Number(k) <= 10000000) amount = amount * Math.pow(10, k.length) + Number(k);
+      var next = nextAmount(amount, k);
+      amount = next.amount;
       shown.textContent = yen(amount);
-      hint.textContent = '';
+      hint.textContent = next.limited ? '上限は1,000万円です' : '';
     }));
   });
   var go = button('go', '記録する', function () {
@@ -248,11 +256,11 @@ function showResult(r) {
   }));
   app.appendChild(actions);
 }
-function showNotice(title, message) {
+function showNotice(title, message, ok) {
   busy = false;
   reset('');
   var c = el('div', 'center');
-  c.appendChild(el('div', 'check off', '!'));
+  c.appendChild(ok ? el('div', 'check', '✓') : el('div', 'check off', '!'));
   c.appendChild(el('div', 't', title));
   if (message) c.appendChild(el('div', 'm', message));
   app.appendChild(c);
@@ -286,7 +294,7 @@ async function onRecord(msg, show) {
 async function onUndo(msg, show) {
   const res = await call(`/record?id=${msg.id}`, 'DELETE');
   const title = res.error ? '取り消せませんでした' : '取り消しました';
-  await show(`showNotice(${json(title)}, ${json(res.error ?? '')})`);
+  await show(`showNotice(${json(title)}, ${json(res.error ?? '')}, ${json(!res.error)})`);
 }
 
 async function record() {

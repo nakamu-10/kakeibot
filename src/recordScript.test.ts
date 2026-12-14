@@ -228,6 +228,46 @@ describe('記録のスクリプト', () => {
     expect(() => new compile(code)).not.toThrow();
   });
 
+  it('取り消せなかったときは、失敗の見た目で出す', async () => {
+    const run = await runRecord({ messages: [RECORD, UNDO], deleteStatus: 404 });
+    expect(screens(run.evals).at(-1)).toMatch(/, false\)$/);
+  });
+
+  describe('画面の数字キー', () => {
+    const nextAmount = async () => {
+      const run = await runRecord({ messages: [] });
+      const code = /<script>([\s\S]*)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+      const compile = (() => {}).constructor as new (...args: string[]) => (document: unknown) => unknown;
+      const factory = new compile('document', `${code}\nreturn nextAmount;`);
+      return factory({ getElementById: () => ({}) }) as (
+        current: number,
+        key: string,
+      ) => { amount: number; limited: boolean };
+    };
+
+    it('押した数字を、金額の末尾に足す。「00」は2桁足す', async () => {
+      const next = await nextAmount();
+      expect(next(0, '8')).toEqual({ amount: 8, limited: false });
+      expect(next(8, '0')).toEqual({ amount: 80, limited: false });
+      expect(next(80, '00')).toEqual({ amount: 8000, limited: false });
+      expect(next(0, '00')).toEqual({ amount: 0, limited: false });
+    });
+
+    it('「⌫」は末尾を消す', async () => {
+      const next = await nextAmount();
+      expect(next(8000, '⌫')).toEqual({ amount: 800, limited: false });
+      expect(next(5, '⌫')).toEqual({ amount: 0, limited: false });
+      expect(next(0, '⌫')).toEqual({ amount: 0, limited: false });
+    });
+
+    it('1,000万円までは入り、超えるキーは金額を変えずに知らせる', async () => {
+      const next = await nextAmount();
+      expect(next(1000000, '0')).toEqual({ amount: 10000000, limited: false });
+      expect(next(10000000, '0')).toEqual({ amount: 10000000, limited: true });
+      expect(next(1000001, '00')).toEqual({ amount: 1000001, limited: true });
+    });
+  });
+
   it('メモなしの記録は、カテゴリだけで書く', async () => {
     const run = await runRecord({
       messages: [{ type: 'record', category: '交通費', memo: '', amount: 320 }],
@@ -245,7 +285,7 @@ describe('記録のスクリプト', () => {
   it('「取り消す」を押すと、記録した id を消す', async () => {
     const run = await runRecord({ messages: [RECORD, UNDO] });
     expect(run.calls[2]).toEqual({ method: 'DELETE', path: '/record?id=7', auth: 'Bearer rk', body: undefined });
-    expect(screens(run.evals).at(-1)).toBe(`showNotice(${JSON.stringify('取り消しました')}, "")`);
+    expect(screens(run.evals).at(-1)).toBe(`showNotice(${JSON.stringify('取り消しました')}, "", true)`);
   });
 
   it('予算を超えたら「超過」と書き、予算がなければ残りは書かない', async () => {
