@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRecordRequest, quickMenu, remainingOf } from './quick';
+import { parseRecordRequest, parseUndoId, quickMenu, remainingOf } from './quick';
 
 const cat = (id: number, name: string, parentId = 0, saving = false, type: 'expense' | 'income' = 'expense') => ({
   id,
@@ -49,12 +49,13 @@ describe('quickMenu', () => {
     expect(food?.memos.map((m) => m.memo)).toEqual(['m7', 'm6', 'm5', 'm4', 'm3', 'm2']);
   });
 
-  it('親と子で同じメモを使っていたら、多いほう1つだけにする', () => {
+  it('親と子で同じメモを使っていたら、回数を足して1つにする', () => {
     const menu = quickMenu(cats, [
       { category: '日用品', memo: '洗剤', count: 1 },
       { category: '服・雑貨', memo: '洗剤', count: 4 },
-      { category: '日用品', memo: '電池', count: 2 },
+      { category: '日用品', memo: '電池', count: 3 },
     ]);
+    // 洗剤は 1+4 回で、電池の 2 回より多い。記録するカテゴリは多いほう
     expect(menu[0].memos).toEqual([
       { memo: '洗剤', category: '服・雑貨' },
       { memo: '電池', category: '日用品' },
@@ -80,9 +81,24 @@ describe('parseRecordRequest', () => {
     expect(parseRecordRequest(null, cats).ok).toBe(false);
   });
 
+  it('貯金・投資のカテゴリ（とその子）は断る', () => {
+    const withSaving = [...cats, cat(6, '積立', 4)];
+    expect(parseRecordRequest({ category: '貯金', amount: 100 }, withSaving).ok).toBe(false);
+    expect(parseRecordRequest({ category: '積立', amount: 100 }, withSaving).ok).toBe(false);
+  });
+
   it('金額は1円以上の整数だけ。文字・小数・0・大きすぎる額は断る', () => {
     for (const amount of ['800', 1.5, 0, -1, 10_000_001, null]) {
       expect(parseRecordRequest({ category: '食費', amount }, cats).ok).toBe(false);
+    }
+  });
+});
+
+describe('parseUndoId', () => {
+  it('正の整数だけを受け取る', () => {
+    expect(parseUndoId('7')).toBe(7);
+    for (const bad of [null, '', '0', '-1', '1.5', '1e300', 'abc', '99999999999999999999']) {
+      expect(parseUndoId(bad)).toBeNull();
     }
   });
 });

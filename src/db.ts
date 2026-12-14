@@ -404,11 +404,11 @@ export class Repo {
     return r.results;
   }
 
-  /** ウィジェットで記録して間もない記録だけを消す（取り消し用）。それ以外は消さない */
+  /** ウィジェットで記録して間もない、まだ直していない記録だけを消す（取り消し用）。それ以外は消さない */
   async deleteRecentWidgetEntry(userId: string, id: number, minutes: number): Promise<boolean> {
     const r = await this.db
       .prepare(
-        `DELETE FROM entries WHERE id = ? AND user_id = ? AND source = 'widget'
+        `DELETE FROM entries WHERE id = ? AND user_id = ? AND source = 'widget' AND edit_count = 0
          AND created_at >= datetime('now', ?)`,
       )
       .bind(id, userId, `-${minutes} minutes`)
