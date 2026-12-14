@@ -1,6 +1,6 @@
 import type { Category, Env } from './types';
 import { Repo } from './db';
-import { childrenOf, orderCategories, parentName } from './category';
+import { childrenOf, orderCategories, parentName, savingNames } from './category';
 import { bearerKey, hashWidgetKey, loadWidgetData, widgetJson, type Remaining } from './widget';
 import { todayJST } from './util';
 
@@ -40,18 +40,26 @@ export function quickMenu(
         group: {
           name: top.name,
           children,
-          // 親と子の両方で同じメモを使っていたら、多いほう1つだけにする
-          memos: own
-            .filter((r) => r.memo)
-            .sort((a, b) => b.count - a.count)
-            .filter((r, i, all) => all.findIndex((x) => x.memo === r.memo) === i)
-            .slice(0, MAX_MEMOS)
-            .map((r) => ({ memo: r.memo, category: r.category })),
+          memos: mergeMemos(own).slice(0, MAX_MEMOS),
         },
       };
     })
     .sort((a, b) => b.usage - a.usage)
     .map((x) => x.group);
+}
+
+/** 親と子の両方で同じメモを使っていたら、回数を足して1つにし、多いほうのカテゴリで記録する */
+function mergeMemos(rows: { category: string; memo: string; count: number }[]): QuickGroup['memos'] {
+  const byMemo = new Map<string, { category: string; best: number; total: number }>();
+  for (const r of rows.filter((x) => x.memo)) {
+    const m = byMemo.get(r.memo) ?? { category: r.category, best: 0, total: 0 };
+    if (r.count > m.best) Object.assign(m, { category: r.category, best: r.count });
+    m.total += r.count;
+    byMemo.set(r.memo, m);
+  }
+  return [...byMemo.entries()]
+    .sort((a, b) => b[1].total - a[1].total)
+    .map(([memo, m]) => ({ memo, category: m.category }));
 }
 
 export interface RecordRequest {
@@ -60,14 +68,21 @@ export interface RecordRequest {
   amount: number;
 }
 
-/** 記録の依頼を確かめる。支出のカテゴリだけ。金額は1円以上の整数 */
+/** 取り消す記録の id。正の整数でなければ null（`1e300` や空は通さない） */
+export function parseUndoId(raw: string | null): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+/** 記録の依頼を確かめる。支出のカテゴリだけ（貯金・投資は、メニューに出さないのと同じく受けない）。金額は1円以上の整数 */
 export function parseRecordRequest(
   body: unknown,
-  cats: Pick<Category, 'name' | 'type'>[],
+  cats: Pick<Category, 'id' | 'name' | 'type' | 'parentId' | 'saving'>[],
 ): { ok: true; value: RecordRequest } | { ok: false; error: string } {
   const b = (body ?? {}) as Record<string, unknown>;
   const category = typeof b.category === 'string' ? b.category : '';
-  if (!cats.some((c) => c.type === 'expense' && c.name === category)) {
+  if (!cats.some((c) => c.type === 'expense' && c.name === category) || savingNames(cats).has(category)) {
     return { ok: false, error: 'カテゴリが見つかりません' };
   }
   const amount = b.amount;
@@ -116,8 +131,8 @@ export async function handleRecord(req: Request, env: Env, url: URL): Promise<Re
   if (!userId) return widgetJson({ error: 'unauthorized' }, 401);
 
   if (req.method === 'DELETE') {
-    const id = Number(url.searchParams.get('id'));
-    if (!Number.isInteger(id) || id < 1) return widgetJson({ error: 'idを指定してください' }, 400);
+    const id = parseUndoId(url.searchParams.get('id'));
+    if (!id) return widgetJson({ error: 'idを指定してください' }, 400);
     const deleted = await repo.deleteRecentWidgetEntry(userId, id, UNDO_MINUTES);
     return widgetJson({ ok: deleted }, deleted ? 200 : 404);
   }
@@ -135,9 +150,11 @@ export async function handleRecord(req: Request, env: Env, url: URL): Promise<Re
     source: 'widget',
   });
   // 残りが読めなくても記録は残っている。500 を返すと id が渡らず、取り消せない上に、打ち直して二重に記録される
-  const remaining = await loadWidgetData(repo, userId).then(
-    (data) => remainingOf(data, cats, category),
-    () => null,
-  );
+  let remaining: Remaining | null = null;
+  try {
+    remaining = remainingOf(await loadWidgetData(repo, userId), cats, category);
+  } catch (e) {
+    console.error('widget record: remaining failed', e);
+  }
   return widgetJson({ id, category, memo, amount, remaining });
 }
