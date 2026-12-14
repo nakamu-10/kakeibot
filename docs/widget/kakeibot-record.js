@@ -104,6 +104,10 @@ async function call(path, keyName, method, body) {
     // 公衆 Wi-Fi のログイン画面などは、200 で HTML を返す
   }
   if (data && data.error) return { error: data.error };
+  // 404 は「消せるものがなかった」という答えで、通信の失敗とは違う
+  if (method === 'DELETE' && status === 404) {
+    return { error: '取り消せませんでした。記録して10分を過ぎたか、直したか、すでに消えています。' };
+  }
   // 502 の HTML などは、サーバーが保存したあとのこともある
   if (status !== 200 || !data)
     return { error: method === 'GET' ? '読み込めませんでした。しばらくして開き直してください。' : unsure(method) };
