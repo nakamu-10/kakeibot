@@ -4,20 +4,7 @@
 const BASE_URL = 'https://line-kakeibo-bot.kocchi.workers.dev/widget';
 // 記録の候補も記録もこのキーだけで行う。ウィジェットのキーは、予算の残りを読むだけのものなので使わない
 const RECORD_KEY = 'kakeibot-record-key';
-// サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
-const MAX_AMOUNT = 10000000;
-
 const yen = (n) => '¥' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-
-/** 全角の数字やカンマ、「円」が混ざっていても読む。1円以上の整数でなければ null */
-function parseAmount(text) {
-  const half = text
-    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .replace(/[,，円¥￥\s]/g, '');
-  if (!/^\d+$/.test(half)) return null;
-  const n = Number(half);
-  return n >= 1 && n <= MAX_AMOUNT ? n : null;
-}
 
 async function say(title, message = '') {
   const alert = new Alert();
@@ -99,90 +86,215 @@ async function call(path, method, body) {
   return { data };
 }
 
-/** 選んだ番号を返す。やめたら -1 */
-async function choose(title, labels) {
-  const sheet = new Alert();
-  sheet.title = title;
-  for (const label of labels) sheet.addAction(label);
-  sheet.addCancelAction('やめる');
-  return sheet.presentSheet();
+// 画面は WebView で全画面に出す。Alert のメニューだと、ショートカットから開いたとき
+// 後ろに Scriptable のスクリプト一覧が見えてしまう。通信とキーは、画面ではなくこちらで扱う
+const PAGE = `<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<style>
+:root{--bg:#f2f4f6;--surface:#fff;--ink:#1a1d21;--sub:#6b7280;--line:#e8eaed;--green:#06b860;--green-soft:#e3f7ec;--red:#e5484d;--red-soft:#fde8e8}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--surface:#1c1c1e;--ink:#f2f2f7;--sub:#9a9aa1;--line:#2c2c2e;--green:#30d070;--green-soft:#12301f;--red:#ff6369;--red-soft:#3a1c1e}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%}
+body{font-family:'Hiragino Maru Gothic ProN','Hiragino Sans',sans-serif;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.5;touch-action:manipulation}
+#app{min-height:100dvh;display:flex;flex-direction:column;padding:12px 16px calc(16px + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+header{display:flex;align-items:center;gap:8px;min-height:48px;margin-bottom:8px}
+h1{font-size:20px;margin:0;font-weight:700}
+.back{width:44px;height:44px;border-radius:50%;background:var(--surface);font-size:26px;line-height:1}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile,.row{background:var(--surface);border-radius:20px;font-weight:600;font-size:18px;text-align:center}
+.tile{min-height:76px;padding:8px}
+.list{display:flex;flex-direction:column;gap:10px}
+.row{min-height:60px;padding:8px 16px;text-align:left;display:flex;align-items:center}
+.row.plain{color:var(--sub);font-weight:500}
+.amount{font-size:48px;font-weight:700;text-align:center;margin:16px 0 4px;letter-spacing:.5px}
+.hint{text-align:center;color:var(--red);min-height:26px;margin:0 0 8px;font-size:15px}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:auto}
+.key{min-height:62px;border-radius:18px;background:var(--surface);font-size:26px;font-weight:600}
+.go,.big{width:100%;min-height:60px;border-radius:20px;font-size:18px;font-weight:700;margin-top:12px;background:var(--green);color:#fff}
+.big.line{background:var(--surface);color:var(--ink)}
+.big.warn{background:var(--red-soft);color:var(--red)}
+.center{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px}
+.check{width:84px;height:84px;border-radius:50%;background:var(--green-soft);color:var(--green);font-size:46px;display:flex;align-items:center;justify-content:center;margin-bottom:12px}
+.check.off{background:var(--surface);color:var(--sub)}
+.t{font-size:22px;font-weight:700}
+.m{color:var(--sub);font-size:16px;white-space:pre-wrap}
+.actions{margin-top:auto}
+</style></head>
+<body><div id="app"></div>
+<script>
+// サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
+var MAX_AMOUNT = 10000000;
+var groups = [], amount = 0, busy = false, queue = [], waiting = null;
+var app = document.getElementById('app');
+
+function send(message) {
+  if (waiting) { var w = waiting; waiting = null; w(message); } else queue.push(message);
 }
-
-/** 親カテゴリ → 子カテゴリかよく書いたメモ → （子なら）その子のメモ。やめたら null */
-async function pickTarget(groups) {
-  const gi = await choose(
-    'カテゴリ',
-    groups.map((g) => g.name),
-  );
-  if (gi < 0) return null;
-  const group = groups[gi];
-  if (!group.children.length && !group.memos.length) return { category: group.name, memo: '' };
-
-  const options = [
-    ...group.memos.map((m) => ({
-      label: m.category === group.name ? m.memo : `${m.memo}（${m.category}）`,
-      category: m.category,
-      memo: m.memo,
-    })),
-    ...group.children.map((c) => ({ label: `${c} ▸`, child: c })),
-    { label: 'メモなし', category: group.name, memo: '' },
-  ];
-  const oi = await choose(
-    group.name,
-    options.map((o) => o.label),
-  );
-  if (oi < 0) return null;
-  const picked = options[oi];
-  if (!picked.child) return picked;
-
-  const memos = group.memos.filter((m) => m.category === picked.child);
-  if (!memos.length) return { category: picked.child, memo: '' };
-  const inChild = [
-    ...memos.map((m) => ({ label: m.memo, category: picked.child, memo: m.memo })),
-    { label: 'メモなし', category: picked.child, memo: '' },
-  ];
-  const ci = await choose(
-    picked.child,
-    inChild.map((o) => o.label),
-  );
-  return ci < 0 ? null : inChild[ci];
+function pull(callback) {
+  if (queue.length) callback(queue.shift()); else waiting = callback;
 }
-
-/** 金額を数字キーで入れてもらう。やめたら null */
-async function askAmount(title) {
-  let message = '';
-  for (;;) {
-    const alert = new Alert();
-    alert.title = title;
-    alert.message = message;
-    alert.addTextField('金額（円）', '').setNumberPadKeyboard();
-    alert.addAction('記録する');
-    alert.addCancelAction('やめる');
-    if ((await alert.presentAlert()) !== 0) return null;
-    const amount = parseAmount(alert.textFieldValue(0));
-    if (amount) return amount;
-    message = '1円以上の数字で入れてください。';
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function button(cls, text, onclick) {
+  var b = el('button', cls, text);
+  b.onclick = onclick;
+  return b;
+}
+/** 数字キーを押したあとの金額。上限を超えるときは、金額を変えずに limited を true にする */
+function nextAmount(current, key) {
+  if (key === '⌫') return { amount: Math.floor(current / 10), limited: false };
+  var next = current * Math.pow(10, key.length) + Number(key);
+  return next > MAX_AMOUNT ? { amount: current, limited: true } : { amount: next, limited: false };
+}
+function yen(n) { return '¥' + String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ','); }
+function reset(title, onBack) {
+  app.textContent = '';
+  var h = el('header');
+  if (onBack) {
+    var back = button('back', '‹', onBack);
+    back.setAttribute('aria-label', '戻る');
+    h.appendChild(back);
   }
+  h.appendChild(el('h1', '', title));
+  app.appendChild(h);
+}
+function labelOf(t) { return t.memo ? t.memo + '（' + t.category + '）' : t.category; }
+
+function start(g) { groups = g; showCategories(); }
+
+function showCategories() {
+  reset('カテゴリ');
+  var grid = el('div', 'grid');
+  groups.forEach(function (group) {
+    grid.appendChild(button('tile', group.name, function () { pickGroup(group); }));
+  });
+  app.appendChild(grid);
+}
+function showList(title, rows, onBack, onPick) {
+  reset(title, onBack);
+  var list = el('div', 'list');
+  rows.forEach(function (row) {
+    list.appendChild(button('row' + (row.plain ? ' plain' : ''), row.label, function () { onPick(row); }));
+  });
+  app.appendChild(list);
+}
+function memoRow(m, withCategory) {
+  return { label: withCategory ? m.memo + '（' + m.category + '）' : m.memo, target: { category: m.category, memo: m.memo } };
+}
+function pickGroup(group) {
+  if (!group.children.length && !group.memos.length) return askAmount({ category: group.name, memo: '' }, showCategories);
+  var rows = group.memos.map(function (m) { return memoRow(m, m.category !== group.name); })
+    .concat(group.children.map(function (c) { return { label: c + ' ▸', child: c }; }))
+    .concat([{ label: 'メモなし', plain: true, target: { category: group.name, memo: '' } }]);
+  showList(group.name, rows, showCategories, function (row) {
+    if (row.child) pickChild(group, row.child);
+    else askAmount(row.target, function () { pickGroup(group); });
+  });
+}
+function pickChild(group, child) {
+  var back = function () { pickGroup(group); };
+  var memos = group.memos.filter(function (m) { return m.category === child; });
+  if (!memos.length) return askAmount({ category: child, memo: '' }, back);
+  var rows = memos.map(function (m) { return memoRow(m, false); })
+    .concat([{ label: 'メモなし', plain: true, target: { category: child, memo: '' } }]);
+  showList(child, rows, back, function (row) {
+    askAmount(row.target, function () { pickChild(group, child); });
+  });
 }
 
-// 残りは緑ではなく文で書く。超えたら「超過」と書く（ADR 0023）
-function remainingText(r) {
+function askAmount(target, onBack) {
+  amount = 0;
+  reset(labelOf(target), onBack);
+  var shown = el('div', 'amount', yen(0));
+  var hint = el('p', 'hint');
+  var keys = el('div', 'keys');
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].forEach(function (k) {
+    keys.appendChild(button('key', k, function () {
+      var next = nextAmount(amount, k);
+      amount = next.amount;
+      shown.textContent = yen(amount);
+      hint.textContent = next.limited ? '上限は1,000万円です' : '';
+    }));
+  });
+  var go = button('go', '記録する', function () {
+    if (busy) return;
+    if (!amount) { hint.textContent = '金額を入れてください'; return; }
+    busy = true;
+    showBusy('記録しています…');
+    send({ type: 'record', category: target.category, memo: target.memo, amount: amount });
+  });
+  app.appendChild(shown);
+  app.appendChild(hint);
+  app.appendChild(keys);
+  app.appendChild(go);
+}
+
+function showBusy(text) {
+  reset(text);
+}
+function showResult(r) {
+  busy = false;
+  reset('');
+  var c = el('div', 'center');
+  c.appendChild(el('div', 'check', '✓'));
+  c.appendChild(el('div', 't', r.title));
+  if (r.message) c.appendChild(el('div', 'm', r.message));
+  app.appendChild(c);
+  var actions = el('div', 'actions');
+  actions.appendChild(button('big', 'もう1件記録する', showCategories));
+  actions.appendChild(button('big warn', '取り消す', function () {
+    if (busy) return;
+    busy = true;
+    showBusy('取り消しています…');
+    send({ type: 'undo', id: r.id });
+  }));
+  app.appendChild(actions);
+}
+function showNotice(title, message, ok) {
+  busy = false;
+  reset('');
+  var c = el('div', 'center');
+  c.appendChild(ok ? el('div', 'check', '✓') : el('div', 'check off', '!'));
+  c.appendChild(el('div', 't', title));
+  if (message) c.appendChild(el('div', 'm', message));
+  app.appendChild(c);
+  var actions = el('div', 'actions');
+  actions.appendChild(button('big line', '最初に戻る', showCategories));
+  app.appendChild(actions);
+}
+</script></body></html>`;
+
+const json = (value) => JSON.stringify(value);
+
+const remainingText = (r) => {
   if (!r) return '';
+  // 残りは緑ではなく文で書く。超えたら「超過」と書く（ADR 0023）
   return r.spent > r.budget
     ? `${r.name}は ${yen(r.spent - r.budget)} 超過しています`
     : `${r.name}の残り ${yen(r.budget - r.spent)}`;
+};
+
+/** 画面の「記録する」を受けて送り、結果を画面に出す */
+async function onRecord(msg, show) {
+  const res = await call('/record', 'POST', { category: msg.category, memo: msg.memo, amount: msg.amount });
+  if (res.error) return show(`showNotice(${json('家計簿っと')}, ${json(res.error)})`);
+  const rec = res.data;
+  const label = rec.memo ? `${rec.memo}（${rec.category}）` : rec.category;
+  await show(
+    `showResult(${json({ id: rec.id, title: `${label} ${yen(rec.amount)}`, message: remainingText(rec.remaining) })})`,
+  );
 }
 
-async function undoable(rec) {
-  const label = rec.memo ? `${rec.memo}（${rec.category}）` : rec.category;
-  const alert = new Alert();
-  alert.title = `✓ ${label} ${yen(rec.amount)}`;
-  alert.message = remainingText(rec.remaining);
-  alert.addAction('OK');
-  alert.addDestructiveAction('取り消す');
-  if ((await alert.presentAlert()) !== 1) return;
-  const res = await call(`/record?id=${rec.id}`, 'DELETE');
-  await say(res.error ? '取り消せませんでした' : '取り消しました', res.error ?? '');
+async function onUndo(msg, show) {
+  const res = await call(`/record?id=${msg.id}`, 'DELETE');
+  const title = res.error ? '取り消せませんでした' : '取り消しました';
+  await show(`showNotice(${json(title)}, ${json(res.error ?? '')}, ${json(!res.error)})`);
 }
 
 async function record() {
@@ -190,14 +302,18 @@ async function record() {
   const quick = await call('/quick', 'GET');
   if (quick.error) return say('家計簿っと', quick.error);
 
-  const target = await pickTarget(quick.data.groups);
-  if (!target) return;
-  const amount = await askAmount(target.memo ? `${target.memo}（${target.category}）` : target.category);
-  if (!amount) return;
-
-  const res = await call('/record', 'POST', { category: target.category, memo: target.memo, amount });
-  if (res.error) return say('家計簿っと', res.error);
-  await undoable(res.data);
+  const view = new WebView();
+  await view.loadHTML(PAGE);
+  // 閉じられたら、待っている通信より先にここで終わる
+  const closed = view.present(true).then(() => null);
+  const run = (js, wait = false) => Promise.race([closed, view.evaluateJavaScript(js, wait)]);
+  await run(`start(${json(quick.data.groups)})`);
+  for (;;) {
+    const msg = await run('pull(completion)', true);
+    if (!msg) return;
+    if (msg.type === 'record') await onRecord(msg, run);
+    else if (msg.type === 'undo') await onUndo(msg, run);
+  }
 }
 
 if (config.runsInWidget) {
