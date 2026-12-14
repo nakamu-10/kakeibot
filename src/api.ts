@@ -57,6 +57,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       balanceRemind,
       catBudgets,
       widgetKey,
+      recordKey,
     ] = await Promise.all([
       repo.monthSummary(userId, month),
       repo.trend(userId, month, 6),
@@ -71,6 +72,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       repo.balanceRemind(userId),
       repo.categoryBudgets(userId),
       repo.hasWidgetKey(userId),
+      repo.hasRecordKey(userId),
     ]);
     const groups = groupByParent(summary.byCategory, categories);
     const monthFixedCosts = monthFixed(fixed, month, todayJST(), categories);
@@ -109,6 +111,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       remind,
       balanceRemind,
       widgetKey,
+      recordKey,
       payment: {
         defaultId: await repo.defaultPaymentAccountId(userId, accounts),
         choices: paymentAccounts(accounts).map((a) => ({ id: a.id, name: a.name })),
@@ -150,6 +153,17 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   }
   if (method === 'DELETE' && path === '/widget-key') {
     await repo.deleteWidgetKey(userId);
+    return json({ ok: true });
+  }
+
+  // 記録用のキー（ADR 0027）。作り方はウィジェットのキーと同じ
+  if (method === 'POST' && path === '/record-key') {
+    const key = newWidgetKey();
+    await repo.setRecordKey(userId, await hashWidgetKey(key));
+    return json({ key });
+  }
+  if (method === 'DELETE' && path === '/record-key') {
+    await repo.deleteRecordKey(userId);
     return json({ ok: true });
   }
 
