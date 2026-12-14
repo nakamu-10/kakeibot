@@ -96,7 +96,8 @@ export function parseRecordRequest(
   if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1 || amount > MAX_AMOUNT) {
     return { ok: false, error: '金額は1円以上の整数にしてください' };
   }
-  const memo = typeof b.memo === 'string' ? b.memo.trim().slice(0, 100) : '';
+  // 絵文字などは2つ分の長さなので、文字の単位で切って、途中で壊さない
+  const memo = typeof b.memo === 'string' ? Array.from(b.memo.trim()).slice(0, 100).join('') : '';
   return { ok: true, value: { category, memo, amount } };
 }
 
@@ -115,11 +116,11 @@ async function userIdByKey(req: Request, lookup: (hash: string) => Promise<strin
   return key ? lookup(await hashWidgetKey(key)) : null;
 }
 
-/** GET /widget/quick。ウィジェットのキーで、記録の候補を読む */
+/** GET /widget/quick。記録用のキーで、記録の候補を読む。メモは個人的な言葉を含むので、予算の残りだけのウィジェットのキーでは読ませない（ADR 0027） */
 export async function handleQuick(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'GET') return widgetJson({ error: 'method not allowed' }, 405);
   const repo = new Repo(env.DB);
-  const userId = await userIdByKey(req, (h) => repo.userIdByWidgetKey(h));
+  const userId = await userIdByKey(req, (h) => repo.userIdByRecordKey(h));
   if (!userId) return widgetJson({ error: 'unauthorized' }, 401);
 
   const from = todayJST(new Date(Date.now() - QUICK_DAYS * 86_400_000));
