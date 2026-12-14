@@ -46,7 +46,8 @@ describe('defaultPayment', () => {
 
 describe('usesDefaultPayment', () => {
   it('人が払った支出だけに付ける', () => {
-    for (const source of ['text', 'receipt', 'app', 'ai']) expect(usesDefaultPayment('expense', source)).toBe(true);
+    for (const source of ['text', 'receipt', 'app', 'ai', 'widget'])
+      expect(usesDefaultPayment('expense', source)).toBe(true);
     expect(usesDefaultPayment('income', 'text')).toBe(false);
     expect(usesDefaultPayment('expense', 'fixed')).toBe(false);
     expect(usesDefaultPayment('expense', 'payday')).toBe(false);

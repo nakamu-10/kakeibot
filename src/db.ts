@@ -218,6 +218,14 @@ export class Repo {
     await this.db.prepare('DELETE FROM record_keys WHERE user_id = ?').bind(userId).run();
   }
 
+  async userIdByRecordKey(keyHash: string): Promise<string | null> {
+    const r = await this.db
+      .prepare('SELECT user_id FROM record_keys WHERE key_hash = ?')
+      .bind(keyHash)
+      .first<{ user_id: string }>();
+    return r?.user_id ?? null;
+  }
+
   /** いつもの支払い方法（ADR 0019）。決めていないか、その口座を解約・削除していたら 0 */
   async defaultPaymentAccountId(userId: string, accounts?: Account[]): Promise<number> {
     const [r, list] = await Promise.all([
@@ -381,6 +389,31 @@ export class Repo {
       // 0019 より前に残した変更の記録には paymentAccountId がない
       .bind(e.id, userId, e.type, e.category, e.amount, e.memo, e.store, e.date, e.source, e.paymentAccountId ?? 0)
       .run();
+  }
+
+  /** from 以降の支出を、カテゴリとメモごとに数える（ウィジェットの記録の候補。固定費と給料日の自動記録は除く） */
+  async memoCounts(userId: string, from: string): Promise<{ category: string; memo: string; count: number }[]> {
+    const r = await this.db
+      .prepare(
+        `SELECT category, memo, COUNT(*) AS count FROM entries
+         WHERE user_id = ? AND type = 'expense' AND date >= ? AND source NOT IN ('payday', 'fixed')
+         GROUP BY category, memo`,
+      )
+      .bind(userId, from)
+      .all<{ category: string; memo: string; count: number }>();
+    return r.results;
+  }
+
+  /** ウィジェットで記録して間もない、まだ直していない記録だけを消す（取り消し用）。それ以外は消さない */
+  async deleteRecentWidgetEntry(userId: string, id: number, minutes: number): Promise<boolean> {
+    const r = await this.db
+      .prepare(
+        `DELETE FROM entries WHERE id = ? AND user_id = ? AND source = 'widget' AND edit_count = 0
+         AND created_at >= datetime('now', ?)`,
+      )
+      .bind(id, userId, `-${minutes} minutes`)
+      .run();
+    return r.meta.changes > 0;
   }
 
   async deleteEntry(userId: string, id: number): Promise<boolean> {

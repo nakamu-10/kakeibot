@@ -5,7 +5,7 @@ import { budgetUse, monthFixed, type BudgetUse } from './budget';
 import type { FixedCost } from './fixed';
 import { daysInMonth, monthOf, todayJST } from './util';
 
-interface Remaining {
+export interface Remaining {
   name: string;
   budget: number;
   spent: number;
@@ -84,14 +84,8 @@ export function bearerKey(header: string | null): string | null {
   return header?.match(/^Bearer\s+(\S+)\s*$/i)?.[1] ?? null;
 }
 
-/** GET /widget/remaining。iPhone のウィジェットが、ウィジェットのキーで予算の残りを読む */
-export async function handleWidget(req: Request, env: Env): Promise<Response> {
-  if (req.method !== 'GET') return widgetJson({ error: 'method not allowed' }, 405);
-  const key = bearerKey(req.headers.get('authorization'));
-  const repo = new Repo(env.DB);
-  const userId = key ? await repo.userIdByWidgetKey(await hashWidgetKey(key)) : null;
-  if (!userId) return widgetJson({ error: 'unauthorized' }, 401);
-
+/** 今月の予算の残り。ウィジェットの表示と、記録したあとの残りで同じ計算を使う */
+export async function loadWidgetData(repo: Repo, userId: string): Promise<WidgetData> {
   const today = todayJST();
   const [s, budget, cats, catBudgets, fixedCosts] = await Promise.all([
     repo.monthSummary(userId, monthOf(today)),
@@ -100,13 +94,21 @@ export async function handleWidget(req: Request, env: Env): Promise<Response> {
     repo.categoryBudgets(userId),
     repo.fixedCosts(userId),
   ]);
-  return widgetJson(
-    widgetData(today, s.expense, groupByParent(s.byCategory, cats), cats, budget, catBudgets, fixedCosts),
-  );
+  return widgetData(today, s.expense, groupByParent(s.byCategory, cats), cats, budget, catBudgets, fixedCosts);
+}
+
+/** GET /widget/remaining。iPhone のウィジェットが、ウィジェットのキーで予算の残りを読む */
+export async function handleWidget(req: Request, env: Env): Promise<Response> {
+  if (req.method !== 'GET') return widgetJson({ error: 'method not allowed' }, 405);
+  const key = bearerKey(req.headers.get('authorization'));
+  const repo = new Repo(env.DB);
+  const userId = key ? await repo.userIdByWidgetKey(await hashWidgetKey(key)) : null;
+  if (!userId) return widgetJson({ error: 'unauthorized' }, 401);
+  return widgetJson(await loadWidgetData(repo, userId));
 }
 
 // ウィジェットは数分おきに読みに来る。途中の経路に残りの額を残さない
-function widgetJson(data: unknown, status = 200): Response {
+export function widgetJson(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },

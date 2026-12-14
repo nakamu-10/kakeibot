@@ -3,6 +3,7 @@ import { verifySignature } from './line';
 import { handleEvent } from './bot';
 import { handleApi } from './api';
 import { handleWidget } from './widget';
+import { handleQuick, handleRecord } from './quick';
 import appHtml from './app.html';
 import shiftHtml from './shift.html';
 import uiCss from './ui.css';
@@ -57,6 +58,8 @@ export default {
 
     if (url.pathname.startsWith('/api/')) return handleApi(req, env, url);
     if (url.pathname === '/widget/remaining') return handleWidget(req, env);
+    if (url.pathname === '/widget/quick') return handleQuick(req, env);
+    if (url.pathname === '/widget/record') return handleRecord(req, env, url);
 
     return new Response('not found', { status: 404 });
   },
