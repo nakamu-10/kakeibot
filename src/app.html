@@ -591,6 +591,20 @@
           <button class="btn text wide" id="widget-guide">ウィジェットの置き方</button>
         </section>
         <section class="card">
+          <h2>iPhone からの記録</h2>
+          <p class="muted" style="margin: 0 0 8px">
+            ウィジェットから、文字を打たずに支出を記録できます。記録だけに使うキーをここで作ります。
+          </p>
+          <div id="record-new" style="margin-bottom: 12px" hidden>
+            <p style="margin: 0 0 8px">キーは今だけ表示します。コピーしてスクリプトに貼ってください。</p>
+            <input id="record-key" type="text" readonly aria-label="記録用のキー" />
+            <button class="btn soft wide" id="record-copy" style="margin-top: 8px">キーをコピー</button>
+          </div>
+          <p class="muted" id="record-status" style="margin: 0 0 8px"></p>
+          <button class="btn soft wide" id="record-create">キーを作る</button>
+          <button class="btn danger wide" id="record-delete" style="margin-top: 8px">キーを消す</button>
+        </section>
+        <section class="card">
           <h2>支出のカテゴリ</h2>
           <div id="cats-expense"></div>
         </section>
@@ -1085,6 +1099,7 @@
           .join('');
         $('remind').checked = data.remind;
         renderWidgetKey();
+        renderRecordKey();
         for (const type of ['expense', 'income']) {
           $('cats-' + type).innerHTML = data.categories
             .filter((c) => c.type === type)
@@ -1791,70 +1806,86 @@
         toast(on ? '月末に知らせます' : '知らせるのをやめました');
       };
 
-      function renderWidgetKey() {
-        $('widget-status').textContent =
-          data.widgetKey && $('widget-new').hidden ? 'キーを作ってあります。なくしたら作り直してください。' : '';
-        $('widget-create').textContent = data.widgetKey ? 'キーを作り直す' : 'キーを作る';
-        $('widget-delete').style.display = data.widgetKey ? '' : 'none';
-        $('widget-delete').textContent = 'キーを消す';
-        delete $('widget-create').dataset.armed;
-        delete $('widget-delete').dataset.armed;
-      }
-      // 作り直す・消すは前のキーで読めなくなるので2回押す。押したまま放っておいたら、5秒で元に戻す
-      let widgetArmTimer = null;
-      function armWidget(id, text) {
-        if ($(id).dataset.armed) return false;
-        renderWidgetKey();
-        $(id).dataset.armed = '1';
-        $(id).textContent = text;
-        clearTimeout(widgetArmTimer);
-        widgetArmTimer = setTimeout(renderWidgetKey, 5000);
-        return true;
-      }
-      // 続けて押すと2つ作られ、画面と DB でキーがずれるので、返事が来るまで押せなくする
-      async function widgetRequest(method) {
-        clearTimeout(widgetArmTimer);
-        $('widget-create').disabled = $('widget-delete').disabled = true;
-        try {
-          return await api('/widget-key', { method });
-        } finally {
-          $('widget-create').disabled = $('widget-delete').disabled = false;
-          renderWidgetKey();
+      // ウィジェットのキー（ADR 0020）と記録用のキー（ADR 0027）は、同じ手順の画面にする
+      function setupKey({ id, path, flag, lostText }) {
+        const el = (name) => $(`${id}-${name}`);
+        function render() {
+          el('status').textContent =
+            data[flag] && el('new').hidden ? 'キーを作ってあります。なくしたら作り直してください。' : '';
+          el('create').textContent = data[flag] ? 'キーを作り直す' : 'キーを作る';
+          el('delete').style.display = data[flag] ? '' : 'none';
+          el('delete').textContent = 'キーを消す';
+          delete el('create').dataset.armed;
+          delete el('delete').dataset.armed;
         }
+        // 作り直す・消すは前のキーで使えなくなるので2回押す。押したまま放っておいたら、5秒で元に戻す
+        let armTimer = null;
+        function arm(name, text) {
+          if (el(name).dataset.armed) return false;
+          render();
+          el(name).dataset.armed = '1';
+          el(name).textContent = text;
+          clearTimeout(armTimer);
+          armTimer = setTimeout(render, 5000);
+          return true;
+        }
+        // 続けて押すと2つ作られ、画面と DB でキーがずれるので、返事が来るまで押せなくする
+        async function request(method) {
+          clearTimeout(armTimer);
+          el('create').disabled = el('delete').disabled = true;
+          try {
+            return await api(path, { method });
+          } finally {
+            el('create').disabled = el('delete').disabled = false;
+            render();
+          }
+        }
+        el('create').onclick = async () => {
+          if (data[flag] && arm('create', 'もう一度押すと作り直す（前のキーは使えなくなります）')) return;
+          const { key } = await request('POST');
+          data[flag] = true;
+          el('key').value = key;
+          el('new').hidden = false;
+          render();
+          toast('キーを作りました');
+        };
+        el('copy').onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(el('key').value);
+            toast('コピーしました');
+          } catch {
+            // LINE の中のブラウザではコピーできないことがある。iOS の readonly の欄は select() では選べない
+            el('key').focus();
+            el('key').setSelectionRange(0, el('key').value.length);
+            toast('キーを長押ししてコピーしてください');
+          }
+        };
+        el('delete').onclick = async () => {
+          if (arm('delete', `もう一度押すと消す（${lostText}）`)) return;
+          await request('DELETE');
+          data[flag] = false;
+          el('key').value = '';
+          el('new').hidden = true;
+          render();
+          toast('キーを消しました');
+        };
+        return render;
       }
-      $('widget-create').onclick = async () => {
-        if (data.widgetKey && armWidget('widget-create', 'もう一度押すと作り直す（前のキーは使えなくなります）'))
-          return;
-        const { key } = await widgetRequest('POST');
-        data.widgetKey = true;
-        $('widget-key').value = key;
-        $('widget-new').hidden = false;
-        renderWidgetKey();
-        toast('キーを作りました');
-      };
+      const renderWidgetKey = setupKey({
+        id: 'widget',
+        path: '/widget-key',
+        flag: 'widgetKey',
+        lostText: 'ウィジェットは読めなくなります',
+      });
+      const renderRecordKey = setupKey({
+        id: 'record',
+        path: '/record-key',
+        flag: 'recordKey',
+        lostText: 'スクリプトは記録できなくなります',
+      });
       // LINE の中で開くと設定の画面から離れてしまい、キーのコピーに戻れないので、外のブラウザで開く
       $('widget-guide').onclick = () =>
         liff.openWindow({ url: 'https://github.com/nakamu-10/kakeibot/blob/main/docs/widget.md', external: true });
-      $('widget-copy').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText($('widget-key').value);
-          toast('コピーしました');
-        } catch {
-          // LINE の中のブラウザではコピーできないことがある。iOS の readonly の欄は select() では選べない
-          $('widget-key').focus();
-          $('widget-key').setSelectionRange(0, $('widget-key').value.length);
-          toast('キーを長押ししてコピーしてください');
-        }
-      };
-      $('widget-delete').onclick = async () => {
-        if (armWidget('widget-delete', 'もう一度押すと消す（ウィジェットは読めなくなります）')) return;
-        await widgetRequest('DELETE');
-        data.widgetKey = false;
-        $('widget-key').value = '';
-        $('widget-new').hidden = true;
-        renderWidgetKey();
-        toast('キーを消しました');
-      };
 
       $('remind').onchange = async () => {
         await api('/remind', { method: 'PUT', body: JSON.stringify({ on: $('remind').checked }) });

@@ -93,6 +93,7 @@ let categoryBudgets = [
 ];
 let remind = false;
 let widgetKey = false;
+let recordKey = false;
 
 function summary(month) {
   const list = entries
@@ -136,6 +137,7 @@ function summary(month) {
     categories: orderCategories(categories),
     remind,
     widgetKey,
+    recordKey,
     balanceRemind: true,
     payment: {
       defaultId: 5,
@@ -409,6 +411,9 @@ createServer(async (req, res) => {
   if (p === '/api/widget-key' && req.method === 'POST')
     return ((widgetKey = true), json(res, { key: 'preview-key-0123456789abcdefghijklmnopqrstuv' }));
   if (p === '/api/widget-key' && req.method === 'DELETE') return ((widgetKey = false), json(res, { ok: true }));
+  if (p === '/api/record-key' && req.method === 'POST')
+    return ((recordKey = true), json(res, { key: 'preview-record-0123456789abcdefghijklmnopqrstu' }));
+  if (p === '/api/record-key' && req.method === 'DELETE') return ((recordKey = false), json(res, { ok: true }));
   if (p === '/api/remind') return ((remind = b.on === true), json(res, { ok: true, remind }));
   if (p === '/api/entries' && req.method === 'POST') {
     entries.push({

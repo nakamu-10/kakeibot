@@ -201,6 +201,13 @@ CREATE TABLE IF NOT EXISTS widget_keys (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- iPhone から支出を記録するための、書き込み用のキー（ADR 0027）
+CREATE TABLE IF NOT EXISTS record_keys (
+  user_id    TEXT PRIMARY KEY,
+  key_hash   TEXT NOT NULL UNIQUE,  -- キーの SHA-256（16進）。キーそのものは置かない
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- AI が書いた週のふりかえり。持ち主ごとに最新の1件だけ置き、夜9時の Cron が LINE に送る（ADR 0024）
 CREATE TABLE IF NOT EXISTS weekly_reports (
   user_id    TEXT PRIMARY KEY,

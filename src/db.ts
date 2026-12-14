@@ -198,6 +198,26 @@ export class Repo {
     return r?.user_id ?? null;
   }
 
+  /** 記録用のキーを作り直す。前のキーは使えなくなる（ADR 0027） */
+  async setRecordKey(userId: string, keyHash: string): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO record_keys (user_id, key_hash) VALUES (?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET key_hash = excluded.key_hash, created_at = datetime('now')`,
+      )
+      .bind(userId, keyHash)
+      .run();
+  }
+
+  async hasRecordKey(userId: string): Promise<boolean> {
+    const r = await this.db.prepare('SELECT 1 FROM record_keys WHERE user_id = ?').bind(userId).first();
+    return r !== null;
+  }
+
+  async deleteRecordKey(userId: string): Promise<void> {
+    await this.db.prepare('DELETE FROM record_keys WHERE user_id = ?').bind(userId).run();
+  }
+
   /** いつもの支払い方法（ADR 0019）。決めていないか、その口座を解約・削除していたら 0 */
   async defaultPaymentAccountId(userId: string, accounts?: Account[]): Promise<number> {
     const [r, list] = await Promise.all([
