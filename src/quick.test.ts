@@ -70,6 +70,12 @@ describe('quickMenu', () => {
     expect(daily?.memos).toEqual([]);
   });
 
+  it('貯金・投資の親は、子ごと候補から外れる', () => {
+    const withSavingParent = [...cats, cat(6, '積立', 4)];
+    const menu = quickMenu(withSavingParent, [{ category: '積立', memo: 'NISA', count: 9 }]);
+    expect(menu.map((g) => g.name)).toEqual(['食費', '日用品']);
+  });
+
   it('同じ回数のメモは、入ってくる順によらず同じ並びにする', () => {
     const rows = [
       { category: '食費', memo: 'パン', count: 2 },
@@ -97,6 +103,11 @@ describe('parseRecordRequest', () => {
     expect(parseRecordRequest({ category: '給料', amount: 100 }, cats).ok).toBe(false);
     expect(parseRecordRequest({ category: 'ない', amount: 100 }, cats).ok).toBe(false);
     expect(parseRecordRequest(null, cats).ok).toBe(false);
+  });
+
+  it('メモは100文字までで、絵文字の途中では切らない', () => {
+    const r = parseRecordRequest({ category: '食費', amount: 1, memo: '🍙'.repeat(101) }, cats);
+    expect(r.ok && r.value.memo).toBe('🍙'.repeat(100));
   });
 
   it('貯金・投資のカテゴリ（とその子）は断る', () => {
