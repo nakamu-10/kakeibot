@@ -242,6 +242,29 @@ describe('記録のスクリプト', () => {
     expect(screens(run.evals).at(-1)).toMatch(/, false\)$/);
   });
 
+  describe('画面のメモ', () => {
+    const cleanMemo = async () => {
+      const run = await runRecord({ messages: [] });
+      const compile = (() => {}).constructor as new (
+        ...args: string[]
+      ) => (document: unknown, window: unknown) => unknown;
+      const factory = new compile('document', 'window', `${pageCode(run.pages[0])}\nreturn cleanMemo;`);
+      return factory({ getElementById: () => ({}) }, {}) as (text: string) => string;
+    };
+
+    it('前後の空白を除く', async () => {
+      const clean = await cleanMemo();
+      expect(clean('  友だちとランチ \n')).toBe('友だちとランチ');
+      expect(clean('   ')).toBe('');
+    });
+
+    it('100文字までにする。絵文字を途中で切らない', async () => {
+      const clean = await cleanMemo();
+      expect(Array.from(clean('あ'.repeat(120)))).toHaveLength(100);
+      expect(clean('😀'.repeat(101))).toBe('😀'.repeat(100));
+    });
+  });
+
   describe('画面の数字キー', () => {
     const nextAmount = async () => {
       const run = await runRecord({ messages: [] });
