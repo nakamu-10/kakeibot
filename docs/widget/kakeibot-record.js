@@ -122,15 +122,18 @@ h1{font-size:20px;margin:0;font-weight:700}
 .m{color:var(--sub);font-size:16px;white-space:pre-wrap}
 .actions{margin-top:auto}
 </style></head>
-<body><div id="app"></div>
+<body><div id="app"><p class="m" style="text-align:center;margin-top:40vh">画面を読み込んでいます…</p></div>
 <script>
-// 画面の中で起きたエラーは、画面に出す（実機では、ログが画面の後ろに隠れる）
+// 画面の中で起きたエラーは、画面に出す（実機では、ログが画面の後ろに隠れる）。
+// 本体が構文エラーでも動くように、本体とは別の script にしてある
 window.onerror = function (message) {
   var note = document.createElement('p');
   note.className = 'hint';
   note.textContent = '画面でエラーが起きました：' + message;
   document.body.appendChild(note);
 };
+</script>
+<script>
 // サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
 var MAX_AMOUNT = 10000000;
 var groups = [], amount = 0, busy = false, queue = [], waiting = null;
