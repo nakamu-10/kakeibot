@@ -190,6 +190,9 @@ function reset(title, onBack) {
 }
 /** 前後の空白を除き、100文字までにする。サーバー（src/quick.ts）と同じ決まり */
 function cleanMemo(text) { return Array.from(text.trim()).slice(0, 100).join(''); }
+/** メモを決める Enter か。日本語の変換を確定する Enter は含めない。
+ *  iOS は、確定の Enter に isComposing を付けず、keyCode 229 で送ることがある */
+function isDoneKey(e) { return e.key === 'Enter' && !e.isComposing && e.keyCode !== 229; }
 function labelOf(t) { return t.memo ? t.memo + '（' + t.category + '）' : t.category; }
 
 function start(g) { groups = g; showCategories(); }
@@ -278,8 +281,7 @@ function askMemo(target, onBack) {
   };
   field.enterKeyHint = 'done';
   field.autocomplete = 'off';
-  // 日本語の変換を確定する Enter は、メモを決める操作ではない。iOS は確定の Enter に isComposing を付けず keyCode 229 で送ることがある
-  field.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) done(); };
+  field.onkeydown = function (e) { if (isDoneKey(e)) done(); };
   app.appendChild(field);
   app.appendChild(button('big', 'メモを決める', done));
   app.appendChild(button('big line', 'メモを消す', function () { target.memo = ''; back(); }));

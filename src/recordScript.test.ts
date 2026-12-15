@@ -253,6 +253,19 @@ describe('記録のスクリプト', () => {
       return factory({ getElementById: () => ({}) }, {}) as (text: string) => string;
     };
 
+    it('メモを決める Enter は、変換を確定する Enter を含めない', async () => {
+      const run = await runRecord({ messages: [] });
+      const compile = (() => {}).constructor as new (
+        ...args: string[]
+      ) => (document: unknown, window: unknown) => unknown;
+      const factory = new compile('document', 'window', `${pageCode(run.pages[0])}\nreturn isDoneKey;`);
+      const isDoneKey = factory({ getElementById: () => ({}) }, {}) as (e: object) => boolean;
+      expect(isDoneKey({ key: 'Enter', isComposing: false, keyCode: 13 })).toBe(true);
+      expect(isDoneKey({ key: 'Enter', isComposing: true, keyCode: 13 })).toBe(false);
+      expect(isDoneKey({ key: 'Enter', isComposing: false, keyCode: 229 })).toBe(false);
+      expect(isDoneKey({ key: 'a', isComposing: false, keyCode: 65 })).toBe(false);
+    });
+
     it('前後の空白を除く', async () => {
       const clean = await cleanMemo();
       expect(clean('  友だちとランチ \n')).toBe('友だちとランチ');
