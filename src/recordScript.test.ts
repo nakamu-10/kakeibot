@@ -304,6 +304,22 @@ describe('記録のスクリプト', () => {
     expect(added.map((e) => e.textContent)).toEqual(['画面でエラーが起きました：boom']);
   });
 
+  it('エラーの表示は、本体とは別の script に置く（本体が構文エラーでも出すため）', async () => {
+    const run = await runRecord({ messages: [] });
+    const scripts = [...run.pages[0].matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    expect(scripts).toHaveLength(3);
+    expect(scripts[0]).toContain('window.onerror');
+    expect(scripts[0]).not.toContain('function showCategories');
+    expect(scripts[1]).toContain('function showCategories');
+  });
+
+  it('script が動く前から、読み込み中の文字を HTML に入れておく', async () => {
+    const run = await runRecord({ messages: [] });
+    expect(run.pages[0]).toContain(
+      '<div id="app"><p class="m" style="text-align:center;margin-top:40vh">画面を読み込んでいます…</p></div>',
+    );
+  });
+
   it('メモなしの記録は、カテゴリだけで書く', async () => {
     const run = await runRecord({
       messages: [{ type: 'record', category: '交通費', memo: '', amount: 320 }],
