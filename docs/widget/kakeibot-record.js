@@ -97,13 +97,14 @@ const PAGE = `<!doctype html>
 <style>
 :root{--bg:#f2f4f6;--surface:#fff;--ink:#1a1d21;--sub:#6b7280;--green:#06b860;--green-soft:#e3f7ec;--red:#e5484d;--red-soft:#fde8e8}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+input{-webkit-user-select:text;user-select:text}
 html,body{margin:0;height:100%}
 body{font-family:'Hiragino Maru Gothic ProN','Hiragino Sans',sans-serif;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.5;touch-action:manipulation}
 #app{min-height:100dvh;display:flex;flex-direction:column;padding:max(116px,calc(env(safe-area-inset-top) + 60px)) 24px max(36px,calc(env(safe-area-inset-bottom) + 20px))}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 header{display:flex;justify-content:center;margin-bottom:16px}
-.pill{display:flex;align-items:center;gap:4px;background:var(--surface);border-radius:999px;padding:4px;min-height:52px}
-.pill h1{font-size:17px;margin:0;padding:0 18px;font-weight:700;text-align:center;min-width:120px}
+.pill{display:flex;align-items:center;gap:4px;max-width:100%;background:var(--surface);border-radius:999px;padding:4px;min-height:52px}
+.pill h1{font-size:17px;margin:0;padding:0 18px;font-weight:700;text-align:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .back{width:44px;height:44px;border-radius:50%;background:none;font-size:24px;line-height:1;color:var(--sub)}
 .back:active{background:var(--bg)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -113,6 +114,9 @@ header{display:flex;justify-content:center;margin-bottom:16px}
 .row{min-height:56px;padding:8px 16px;text-align:left;display:flex;align-items:center}
 .row.plain{color:var(--sub);font-weight:500}
 .amount{font-size:44px;font-weight:700;text-align:center;margin:0;padding:22px 0;background:var(--surface);border-radius:20px;color:var(--red);letter-spacing:.5px}
+.memo-btn{align-self:center;min-height:44px;max-width:100%;padding:0 20px;margin-top:12px;border-radius:999px;background:var(--surface);color:var(--sub);font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memo-btn.set{color:var(--ink)}
+.field{width:100%;min-height:56px;padding:0 20px;border:0;border-radius:20px;background:var(--surface);color:var(--ink);font:inherit;font-size:17px;outline:none}
 .hint{text-align:center;color:var(--red);min-height:26px;margin:8px 0;font-size:15px}
 .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:auto}
 .key{min-height:58px;border-radius:20px;background:var(--surface);font-size:24px;font-weight:700}
@@ -184,6 +188,11 @@ function reset(title, onBack) {
   h.appendChild(pill);
   app.appendChild(h);
 }
+/** 前後の空白を除き、100文字までにする。サーバー（src/quick.ts）と同じ決まり */
+function cleanMemo(text) { return Array.from(text.trim()).slice(0, 100).join(''); }
+/** メモを決める Enter か。日本語の変換を確定する Enter は含めない。
+ *  iOS は、確定の Enter に isComposing を付けず、keyCode 229 で送ることがある */
+function isDoneKey(e) { return e.key === 'Enter' && !e.isComposing && e.keyCode !== 229; }
 function labelOf(t) { return t.memo ? t.memo + '（' + t.category + '）' : t.category; }
 
 function start(g) { groups = g; showCategories(); }
@@ -228,10 +237,13 @@ function pickChild(group, child) {
   });
 }
 
-function askAmount(target, onBack) {
-  amount = 0;
+function askAmount(target, onBack, keepAmount) {
+  if (!keepAmount) amount = 0;
   reset(labelOf(target), onBack);
-  var shown = el('div', 'amount', yen(0));
+  var shown = el('div', 'amount', yen(amount));
+  var memoButton = button('memo-btn' + (target.memo ? ' set' : ''), target.memo ? 'メモ：' + target.memo : '＋ メモを入力', function () {
+    askMemo(target, onBack);
+  });
   var hint = el('p', 'hint');
   var keys = el('div', 'keys');
   ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].forEach(function (k) {
@@ -250,9 +262,30 @@ function askAmount(target, onBack) {
     send({ type: 'record', category: target.category, memo: target.memo, amount: amount });
   });
   app.appendChild(shown);
+  app.appendChild(memoButton);
   app.appendChild(hint);
   app.appendChild(keys);
   app.appendChild(go);
+}
+function askMemo(target, onBack) {
+  var back = function () { askAmount(target, onBack, true); };
+  reset('メモ', back);
+  var field = el('input', 'field');
+  field.type = 'text';
+  field.maxLength = 100;
+  field.placeholder = '例：友だちとランチ';
+  field.value = target.memo;
+  var done = function () {
+    target.memo = cleanMemo(field.value);
+    back();
+  };
+  field.enterKeyHint = 'done';
+  field.autocomplete = 'off';
+  field.onkeydown = function (e) { if (isDoneKey(e)) done(); };
+  app.appendChild(field);
+  app.appendChild(button('big', 'メモを決める', done));
+  app.appendChild(button('big line', 'メモを消す', function () { target.memo = ''; back(); }));
+  field.focus();
 }
 
 function showBusy(text) {

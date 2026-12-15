@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseRecordRequest } from './quick';
 import script from '../docs/widget/kakeibot-record.js?raw';
 
 // iPhone の Scriptable でしか動かないので、使う部品だけをまねて、スクリプトをそのまま動かす
@@ -240,6 +241,51 @@ describe('記録のスクリプト', () => {
   it('取り消せなかったときは、失敗の見た目で出す', async () => {
     const run = await runRecord({ messages: [RECORD, UNDO], deleteStatus: 404 });
     expect(screens(run.evals).at(-1)).toMatch(/, false\)$/);
+  });
+
+  describe('画面のメモ', () => {
+    const cleanMemo = async () => {
+      const run = await runRecord({ messages: [] });
+      const compile = (() => {}).constructor as new (
+        ...args: string[]
+      ) => (document: unknown, window: unknown) => unknown;
+      const factory = new compile('document', 'window', `${pageCode(run.pages[0])}\nreturn cleanMemo;`);
+      return factory({ getElementById: () => ({}) }, {}) as (text: string) => string;
+    };
+
+    it('メモを決める Enter は、変換を確定する Enter を含めない', async () => {
+      const run = await runRecord({ messages: [] });
+      const compile = (() => {}).constructor as new (
+        ...args: string[]
+      ) => (document: unknown, window: unknown) => unknown;
+      const factory = new compile('document', 'window', `${pageCode(run.pages[0])}\nreturn isDoneKey;`);
+      const isDoneKey = factory({ getElementById: () => ({}) }, {}) as (e: object) => boolean;
+      expect(isDoneKey({ key: 'Enter', isComposing: false, keyCode: 13 })).toBe(true);
+      expect(isDoneKey({ key: 'Enter', isComposing: true, keyCode: 13 })).toBe(false);
+      expect(isDoneKey({ key: 'Enter', isComposing: false, keyCode: 229 })).toBe(false);
+      expect(isDoneKey({ key: 'a', isComposing: false, keyCode: 65 })).toBe(false);
+    });
+
+    it('前後の空白を除く', async () => {
+      const clean = await cleanMemo();
+      expect(clean('  友だちとランチ \n')).toBe('友だちとランチ');
+      expect(clean('   ')).toBe('');
+    });
+
+    it('サーバー（parseRecordRequest）と、同じ入力で同じメモになる', async () => {
+      const clean = await cleanMemo();
+      const cats = [{ id: 1, name: '食費', type: 'expense' as const, parentId: 0, saving: false }];
+      for (const text of ['  友だちとランチ \n', '   ', 'あ'.repeat(120), '😀'.repeat(101), '']) {
+        const parsed = parseRecordRequest({ category: '食費', memo: text, amount: 1 }, cats);
+        expect(parsed.ok && parsed.value.memo).toBe(clean(text));
+      }
+    });
+
+    it('100文字までにする。絵文字を途中で切らない', async () => {
+      const clean = await cleanMemo();
+      expect(Array.from(clean('あ'.repeat(120)))).toHaveLength(100);
+      expect(clean('😀'.repeat(101))).toBe('😀'.repeat(100));
+    });
   });
 
   describe('画面の数字キー', () => {
