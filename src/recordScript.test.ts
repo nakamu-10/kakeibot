@@ -197,6 +197,13 @@ async function runRecord(opts: {
 const RECORD = { type: 'record', category: '食費', memo: 'ランチ', amount: 800 } as const;
 const UNDO = { type: 'undo', id: 7 } as const;
 
+/** 画面の script をつなげる。最後の、最初の候補を渡す script は除く */
+const pageCode = (html: string) =>
+  [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map((m) => m[1])
+    .filter((code) => !code.startsWith('start('))
+    .join('\n');
+
 /** 画面に渡した JavaScript のうち、画面を切り替える呼び出しだけを返す */
 const screens = (evals: string[]) => evals.filter((e) => e !== 'pull(completion)');
 
@@ -221,7 +228,7 @@ describe('記録のスクリプト', () => {
 
   it('画面の script は、構文として読める', async () => {
     const run = await runRecord({ messages: [] });
-    const code = /<script>([\s\S]*?)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+    const code = pageCode(run.pages[0]);
     expect(code).toContain('function showCategories');
     const compile = (() => {}).constructor as new (source: string) => unknown;
     expect(() => new compile(code)).not.toThrow();
@@ -235,7 +242,7 @@ describe('記録のスクリプト', () => {
   describe('画面の数字キー', () => {
     const nextAmount = async () => {
       const run = await runRecord({ messages: [] });
-      const code = /<script>([\s\S]*?)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+      const code = pageCode(run.pages[0]);
       const compile = (() => {}).constructor as new (
         ...args: string[]
       ) => (document: unknown, window: unknown) => unknown;
@@ -281,7 +288,7 @@ describe('記録のスクリプト', () => {
 
   it('画面でエラーが起きたら、画面を消さずに、エラーの文を足す', async () => {
     const run = await runRecord({ messages: [] });
-    const code = /<script>([\s\S]*?)<\/script>/.exec(run.pages[0])?.[1] ?? '';
+    const code = pageCode(run.pages[0]);
     const added: { textContent: string }[] = [];
     const body = { textContent: '画面', appendChild: (e: { textContent: string }) => added.push(e) };
     const win: { onerror?: (message: string) => void } = {};
@@ -295,6 +302,22 @@ describe('記録のスクリプト', () => {
     win.onerror?.('boom');
     expect(body.textContent).toBe('画面');
     expect(added.map((e) => e.textContent)).toEqual(['画面でエラーが起きました：boom']);
+  });
+
+  it('エラーの表示は、本体とは別の script に置く（本体が構文エラーでも出すため）', async () => {
+    const run = await runRecord({ messages: [] });
+    const scripts = [...run.pages[0].matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    expect(scripts).toHaveLength(3);
+    expect(scripts[0]).toContain('window.onerror');
+    expect(scripts[0]).not.toContain('function showCategories');
+    expect(scripts[1]).toContain('function showCategories');
+  });
+
+  it('script が動く前から、読み込み中の文字を HTML に入れておく', async () => {
+    const run = await runRecord({ messages: [] });
+    expect(run.pages[0]).toContain(
+      '<div id="app"><p class="m" style="text-align:center;margin-top:40vh">画面を読み込んでいます…</p></div>',
+    );
   });
 
   it('メモなしの記録は、カテゴリだけで書く', async () => {
