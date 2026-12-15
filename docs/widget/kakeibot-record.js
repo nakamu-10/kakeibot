@@ -276,7 +276,10 @@ function askMemo(target, onBack) {
     target.memo = cleanMemo(field.value);
     back();
   };
-  field.onkeydown = function (e) { if (e.key === 'Enter') done(); };
+  field.enterKeyHint = 'done';
+  field.autocomplete = 'off';
+  // 日本語の変換を確定する Enter は、メモを決める操作ではない。iOS は確定の Enter に isComposing を付けず keyCode 229 で送ることがある
+  field.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) done(); };
   app.appendChild(field);
   app.appendChild(button('big', 'メモを決める', done));
   app.appendChild(button('big line', 'メモを消す', function () { target.memo = ''; back(); }));

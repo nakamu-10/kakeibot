@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseRecordRequest } from './quick';
 import script from '../docs/widget/kakeibot-record.js?raw';
 
 // iPhone の Scriptable でしか動かないので、使う部品だけをまねて、スクリプトをそのまま動かす
@@ -256,6 +257,15 @@ describe('記録のスクリプト', () => {
       const clean = await cleanMemo();
       expect(clean('  友だちとランチ \n')).toBe('友だちとランチ');
       expect(clean('   ')).toBe('');
+    });
+
+    it('サーバー（parseRecordRequest）と、同じ入力で同じメモになる', async () => {
+      const clean = await cleanMemo();
+      const cats = [{ id: 1, name: '食費', type: 'expense' as const, parentId: 0, saving: false }];
+      for (const text of ['  友だちとランチ \n', '   ', 'あ'.repeat(120), '😀'.repeat(101), '']) {
+        const parsed = parseRecordRequest({ category: '食費', memo: text, amount: 1 }, cats);
+        expect(parsed.ok && parsed.value.memo).toBe(clean(text));
+      }
     });
 
     it('100文字までにする。絵文字を途中で切らない', async () => {
