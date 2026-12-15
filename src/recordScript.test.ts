@@ -328,6 +328,12 @@ describe('記録のスクリプト', () => {
     expect(run.waited).toEqual([]);
   });
 
+  it('画面が閉じられたら、操作を読みに行くのをやめる', async () => {
+    const run = await runRecord({ messages: [RECORD] });
+    // 操作1件を読む1回と、閉じられたと分かる1回だけ。閉じたあとは読みに行かない
+    expect(run.evals.filter((e) => e === 'drain()')).toHaveLength(2);
+  });
+
   it('メモなしの記録は、カテゴリだけで書く', async () => {
     const run = await runRecord({
       messages: [{ type: 'record', category: '交通費', memo: '', amount: 320 }],

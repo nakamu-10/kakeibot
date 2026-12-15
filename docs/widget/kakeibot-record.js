@@ -88,6 +88,9 @@ async function call(path, method, body) {
 
 // 画面は WebView で全画面に出す。Alert のメニューだと、ショートカットから開いたとき
 // 後ろに Scriptable のスクリプト一覧が見えてしまう。通信とキーは、画面ではなくこちらで扱う
+// 画面の上の余白は、固定の 116px をとる。実機の WebView では safe-area-inset-top が 0 になり、
+// Scriptable の「×」と共有ボタン（上から約 110px）に見出しが重なったため（iPhone、402×874 で確かめた）
+// 配色は src/ui.css と同じ明るい配色だけにして、ダークモードでも LIFF 画面と同じ見た目にする
 const PAGE = `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
