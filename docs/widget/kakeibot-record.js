@@ -136,14 +136,17 @@ window.onerror = function (message) {
 <script>
 // サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
 var MAX_AMOUNT = 10000000;
-var groups = [], amount = 0, busy = false, queue = [], waiting = null;
+var groups = [], amount = 0, busy = false, queue = [];
 var app = document.getElementById('app');
 
 function send(message) {
-  if (waiting) { var w = waiting; waiting = null; w(message); } else queue.push(message);
+  queue.push(message);
 }
-function pull(callback) {
-  if (queue.length) callback(queue.shift()); else waiting = callback;
+// Scriptable が一定の間隔で読みに来る。読んだら空にする
+function drain() {
+  var messages = queue;
+  queue = [];
+  return JSON.stringify(messages);
 }
 function el(tag, cls, text) {
   var e = document.createElement(tag);
@@ -316,14 +319,24 @@ async function record() {
   const view = new WebView();
   // 最初のデータは HTML に入れて、画面が読み込まれたときに自分で出す。開いた直後に送ると、実機で届かず真っ黒になった
   await view.loadHTML(`${PAGE}<script>start(${json(quick.data.groups)});</script>`);
+  let isClosed = false;
+  const closed = view.present(true).then(() => {
+    isClosed = true;
+    return null;
+  });
   // 閉じられたら、待っている通信より先にここで終わる
-  const closed = view.present(true).then(() => null);
-  const run = (js, wait = false) => Promise.race([closed, view.evaluateJavaScript(js, wait)]);
+  const run = (js) => Promise.race([closed, view.evaluateJavaScript(js)]);
+  // 画面からの操作は、待たずに一定の間隔で読む。evaluateJavaScript を「画面が答えるまで待つ」形で
+  // 出しっぱなしにすると、実機で画面が描かれず真っ黒になった
   for (;;) {
-    const msg = await run('pull(completion)', true);
-    if (!msg) return;
-    if (msg.type === 'record') await onRecord(msg, run);
-    else if (msg.type === 'undo') await onUndo(msg, run);
+    await new Promise((resolve) => Timer.schedule(300, false, resolve));
+    if (isClosed) return;
+    const out = await run('drain()');
+    if (out === null) return;
+    for (const msg of JSON.parse(out)) {
+      if (msg.type === 'record') await onRecord(msg, run);
+      else if (msg.type === 'undo') await onUndo(msg, run);
+    }
   }
 }
 

@@ -70,6 +70,7 @@ async function runRecord(opts: {
   const answers = [...(opts.answers ?? [])];
   const messages = [...(opts.messages ?? [])];
   const evals: string[] = [];
+  const waited: string[] = [];
   const pages: string[] = [];
   let typed = '';
   class Alert {
@@ -155,11 +156,12 @@ async function runRecord(opts: {
         this.close = resolve;
       });
     }
-    evaluateJavaScript(js: string) {
+    evaluateJavaScript(js: string, wait?: boolean) {
       evals.push(js);
-      if (js !== 'pull(completion)') return Promise.resolve(undefined);
+      if (wait) waited.push(js);
+      if (js !== 'drain()') return Promise.resolve(undefined);
       const next = messages.shift();
-      if (next) return Promise.resolve(next);
+      if (next) return Promise.resolve(JSON.stringify([next]));
       // 操作が尽きたら、画面を閉じたことにする。閉じた画面の通信は返ってこない
       this.close();
       return new Promise(() => {});
@@ -169,6 +171,7 @@ async function runRecord(opts: {
   const globals: Record<string, unknown> = {
     Alert,
     WebView,
+    Timer: { schedule: (_ms: number, _repeat: boolean, callback: () => void) => setTimeout(callback, 0) },
     Request,
     ListWidget: class {
       addText() {}
@@ -191,7 +194,7 @@ async function runRecord(opts: {
     ...args: string[]
   ) => (...values: unknown[]) => Promise<void>;
   await new AsyncFunction(...Object.keys(globals), script)(...Object.values(globals));
-  return { shown, calls, keychain, leftover: answers.length, widgetSet, evals, pages };
+  return { shown, calls, keychain, leftover: answers.length, widgetSet, evals, pages, waited };
 }
 
 const RECORD = { type: 'record', category: '食費', memo: 'ランチ', amount: 800 } as const;
@@ -205,7 +208,7 @@ const pageCode = (html: string) =>
     .join('\n');
 
 /** 画面に渡した JavaScript のうち、画面を切り替える呼び出しだけを返す */
-const screens = (evals: string[]) => evals.filter((e) => e !== 'pull(completion)');
+const screens = (evals: string[]) => evals.filter((e) => e !== 'drain()');
 
 describe('記録のスクリプト', () => {
   it('候補を読んで画面に渡し、記録して、残りを画面に出す', async () => {
@@ -318,6 +321,11 @@ describe('記録のスクリプト', () => {
     expect(run.pages[0]).toContain(
       '<div id="app"><p class="m" style="text-align:center;margin-top:40vh">画面を読み込んでいます…</p></div>',
     );
+  });
+
+  it('画面の答えを待つ形の evaluateJavaScript は使わない（実機で画面が描かれなくなった）', async () => {
+    const run = await runRecord({ messages: [RECORD, UNDO] });
+    expect(run.waited).toEqual([]);
   });
 
   it('メモなしの記録は、カテゴリだけで書く', async () => {
