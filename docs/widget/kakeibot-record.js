@@ -88,36 +88,40 @@ async function call(path, method, body) {
 
 // 画面は WebView で全画面に出す。Alert のメニューだと、ショートカットから開いたとき
 // 後ろに Scriptable のスクリプト一覧が見えてしまう。通信とキーは、画面ではなくこちらで扱う
+// 画面の上の余白は、固定の 116px をとる。実機の WebView では safe-area-inset-top が 0 になり、
+// Scriptable の「×」と共有ボタン（上から約 110px）に見出しが重なったため（iPhone、402×874 で確かめた）
+// 配色は src/ui.css と同じ明るい配色だけにして、ダークモードでも LIFF 画面と同じ見た目にする
 const PAGE = `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <style>
-:root{--bg:#f2f4f6;--surface:#fff;--ink:#1a1d21;--sub:#6b7280;--line:#e8eaed;--green:#06b860;--green-soft:#e3f7ec;--red:#e5484d;--red-soft:#fde8e8}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--surface:#1c1c1e;--ink:#f2f2f7;--sub:#9a9aa1;--line:#2c2c2e;--green:#30d070;--green-soft:#12301f;--red:#ff6369;--red-soft:#3a1c1e}}
+:root{--bg:#f2f4f6;--surface:#fff;--ink:#1a1d21;--sub:#6b7280;--green:#06b860;--green-soft:#e3f7ec;--red:#e5484d;--red-soft:#fde8e8}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 html,body{margin:0;height:100%}
 body{font-family:'Hiragino Maru Gothic ProN','Hiragino Sans',sans-serif;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.5;touch-action:manipulation}
-#app{min-height:100dvh;display:flex;flex-direction:column;padding:12px 16px calc(16px + env(safe-area-inset-bottom))}
+#app{min-height:100dvh;display:flex;flex-direction:column;padding:max(116px,calc(env(safe-area-inset-top) + 60px)) 24px max(36px,calc(env(safe-area-inset-bottom) + 20px))}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
-header{display:flex;align-items:center;gap:8px;min-height:48px;margin-bottom:8px}
-h1{font-size:20px;margin:0;font-weight:700}
-.back{width:44px;height:44px;border-radius:50%;background:var(--surface);font-size:26px;line-height:1}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.tile,.row{background:var(--surface);border-radius:20px;font-weight:600;font-size:18px;text-align:center}
-.tile{min-height:76px;padding:8px}
-.list{display:flex;flex-direction:column;gap:10px}
-.row{min-height:60px;padding:8px 16px;text-align:left;display:flex;align-items:center}
+header{display:flex;justify-content:center;margin-bottom:16px}
+.pill{display:flex;align-items:center;gap:4px;background:var(--surface);border-radius:999px;padding:4px;min-height:52px}
+.pill h1{font-size:17px;margin:0;padding:0 18px;font-weight:700;text-align:center;min-width:120px}
+.back{width:44px;height:44px;border-radius:50%;background:none;font-size:24px;line-height:1;color:var(--sub)}
+.back:active{background:var(--bg)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.tile,.row{background:var(--surface);border-radius:20px;font-weight:700;font-size:17px;text-align:center}
+.tile{min-height:64px;padding:8px}
+.list{display:flex;flex-direction:column;gap:12px}
+.row{min-height:56px;padding:8px 16px;text-align:left;display:flex;align-items:center}
 .row.plain{color:var(--sub);font-weight:500}
-.amount{font-size:48px;font-weight:700;text-align:center;margin:16px 0 4px;letter-spacing:.5px}
-.hint{text-align:center;color:var(--red);min-height:26px;margin:0 0 8px;font-size:15px}
-.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:auto}
-.key{min-height:62px;border-radius:18px;background:var(--surface);font-size:26px;font-weight:600}
-.go,.big{width:100%;min-height:60px;border-radius:20px;font-size:18px;font-weight:700;margin-top:12px;background:var(--green);color:#fff}
+.amount{font-size:44px;font-weight:700;text-align:center;margin:0;padding:22px 0;background:var(--surface);border-radius:20px;color:var(--red);letter-spacing:.5px}
+.hint{text-align:center;color:var(--red);min-height:26px;margin:8px 0;font-size:15px}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:auto}
+.key{min-height:58px;border-radius:20px;background:var(--surface);font-size:24px;font-weight:700}
+.go,.big{width:100%;min-height:56px;border-radius:999px;font-size:17px;font-weight:700;margin-top:14px;background:var(--green);color:#fff}
 .big.line{background:var(--surface);color:var(--ink)}
 .big.warn{background:var(--red-soft);color:var(--red)}
-.center{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px}
+.center{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px;background:var(--surface);border-radius:20px;padding:32px 20px;margin-bottom:12px}
 .check{width:84px;height:84px;border-radius:50%;background:var(--green-soft);color:var(--green);font-size:46px;display:flex;align-items:center;justify-content:center;margin-bottom:12px}
-.check.off{background:var(--surface);color:var(--sub)}
+.check.off{background:var(--bg);color:var(--sub)}
 .t{font-size:22px;font-weight:700}
 .m{color:var(--sub);font-size:16px;white-space:pre-wrap}
 .actions{margin-top:auto}
@@ -136,14 +140,17 @@ window.onerror = function (message) {
 <script>
 // サーバー（src/quick.ts の MAX_AMOUNT）と同じ値。ずれても、サーバーの断り文が出る
 var MAX_AMOUNT = 10000000;
-var groups = [], amount = 0, busy = false, queue = [], waiting = null;
+var groups = [], amount = 0, busy = false, queue = [];
 var app = document.getElementById('app');
 
 function send(message) {
-  if (waiting) { var w = waiting; waiting = null; w(message); } else queue.push(message);
+  queue.push(message);
 }
-function pull(callback) {
-  if (queue.length) callback(queue.shift()); else waiting = callback;
+// Scriptable が一定の間隔で読みに来る。読んだら空にする
+function drain() {
+  var messages = queue;
+  queue = [];
+  return JSON.stringify(messages);
 }
 function el(tag, cls, text) {
   var e = document.createElement(tag);
@@ -165,13 +172,16 @@ function nextAmount(current, key) {
 function yen(n) { return '¥' + String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ','); }
 function reset(title, onBack) {
   app.textContent = '';
+  if (!title) return;
   var h = el('header');
+  var pill = el('div', 'pill');
   if (onBack) {
     var back = button('back', '‹', onBack);
     back.setAttribute('aria-label', '戻る');
-    h.appendChild(back);
+    pill.appendChild(back);
   }
-  h.appendChild(el('h1', '', title));
+  pill.appendChild(el('h1', '', title));
+  h.appendChild(pill);
   app.appendChild(h);
 }
 function labelOf(t) { return t.memo ? t.memo + '（' + t.category + '）' : t.category; }
@@ -316,14 +326,24 @@ async function record() {
   const view = new WebView();
   // 最初のデータは HTML に入れて、画面が読み込まれたときに自分で出す。開いた直後に送ると、実機で届かず真っ黒になった
   await view.loadHTML(`${PAGE}<script>start(${json(quick.data.groups)});</script>`);
+  let isClosed = false;
+  const closed = view.present(true).then(() => {
+    isClosed = true;
+    return null;
+  });
   // 閉じられたら、待っている通信より先にここで終わる
-  const closed = view.present(true).then(() => null);
-  const run = (js, wait = false) => Promise.race([closed, view.evaluateJavaScript(js, wait)]);
+  const run = (js) => Promise.race([closed, view.evaluateJavaScript(js)]);
+  // 画面からの操作は、待たずに一定の間隔で読む。evaluateJavaScript を「画面が答えるまで待つ」形で
+  // 出しっぱなしにすると、実機で画面が描かれず真っ黒になった
   for (;;) {
-    const msg = await run('pull(completion)', true);
-    if (!msg) return;
-    if (msg.type === 'record') await onRecord(msg, run);
-    else if (msg.type === 'undo') await onUndo(msg, run);
+    await new Promise((resolve) => Timer.schedule(300, false, resolve));
+    if (isClosed) return;
+    const out = await run('drain()');
+    if (out === null) return;
+    for (const msg of JSON.parse(out)) {
+      if (msg.type === 'record') await onRecord(msg, run);
+      else if (msg.type === 'undo') await onUndo(msg, run);
+    }
   }
 }
 
