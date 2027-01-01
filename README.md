@@ -174,12 +174,12 @@ Claude などの AI アプリに家計簿をつなぐと、チャットで「今
    ```powershell
    npx wrangler secret put LOGIN_CHANNEL_SECRET -c mcp/wrangler.toml   # LINE ログインチャネルの「チャネルシークレット」
    npx wrangler secret put ICAL_ENCRYPTION_KEY -c mcp/wrangler.toml    # ボットと同じ値
-   npx wrangler secret put OWNER_LINE_USER_ID -c mcp/wrangler.toml     # 自分の LINE userId（LINE Developers の LINE ログインチャネル →「チャネル基本設定」→「あなたのユーザーID」）。ほかの人も許すときはカンマで区切る
+   npx wrangler secret put OWNER_LINE_USER_ID -c mcp/wrangler.toml     # 自分の LINE userId（LINE Developers の LINE ログインチャネル →「チャネル基本設定」→「あなたのユーザーID」）。ほかの人も許すときは、自分を先頭にしてカンマで区切る
    npx wrangler secret put EXTRA_REDIRECT_URIS -c mcp/wrangler.toml    # Gemini でつなぐなら、自分の Gemini の戻り先（下の「AI アプリに登録する」）
    npm run deploy:mcp
    ```
 
-AI とつなげるのは、`OWNER_LINE_USER_ID` に入れた LINE アカウントだけです。それぞれ自分の家計簿だけを読み書きします。ほかの人がログインしても断ります（ADR 0028）。ログインのあとに戻ってよい先も、URL 全体で決めています。Claude と Muse の戻り先は `mcp/access.ts` に書いてあり、Gemini の戻り先は Google アカウントごとに違うので、シークレット `EXTRA_REDIRECT_URIS` に入れます。ほかの AI アプリをつなぐときは、その戻り先を足します（ADR 0016）。許可の画面の「書き込み」は、初めはオフです。
+AI とつなげるのは、`OWNER_LINE_USER_ID` に入れた LINE アカウントだけです。それぞれ自分の家計簿だけを読み書きします。ほかの人がログインしても断ります（ADR 0028）。ほかの人の userId は、その人がボットを友だち追加したあと、D1 の `users` テーブルで調べます。LINE ログインチャネルが「開発中」の場合は、公開するか、その人を Tester に足します。ログインのあとに戻ってよい先も、URL 全体で決めています。Claude と Muse の戻り先は `mcp/access.ts` に書いてあり、Gemini の戻り先は Google アカウントごとに違うので、シークレット `EXTRA_REDIRECT_URIS` に入れます。ほかの AI アプリをつなぐときは、その戻り先を足します（ADR 0016）。許可の画面の「書き込み」は、初めはオフです。
 
 ### AI アプリに登録する
 

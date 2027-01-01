@@ -1,5 +1,5 @@
 import { AuthorizationError, CimdFetchError, authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider';
-import { allowedRedirect, isAllowedUser, maskUserId } from './access';
+import { allowedRedirect, canUseRedirect, isAllowedUser, maskUserId, splitUserIds } from './access';
 import { codeChallenge, consentPage, escape, page, randomVerifier } from './consent';
 import type { McpEnv } from './env';
 
@@ -68,12 +68,17 @@ export async function handleAuth(req: Request, env: McpEnv): Promise<Response> {
       const userId = await lineUserId(env, code, data.verifier);
       // AI アプリに返すと「接続できない」としか出ないので、ここで理由を見せる
       if (!isAllowedUser(env.OWNER_LINE_USER_ID, userId)) {
-        console.log('callback: user not allowed', maskUserId(userId));
+        const allowed = splitUserIds(env.OWNER_LINE_USER_ID).map(maskUserId).join(' ') || '(なし)';
+        console.log('callback: user not allowed', maskUserId(userId), 'allowed:', allowed);
         return page(
           'この LINE アカウントでは使えません',
           '<p>AI とつなげるのは、許可された LINE アカウントだけです。ふだん家計簿ボットとトークしているアカウントでログインしてください。</p>',
           403,
         );
+      }
+      if (!canUseRedirect(env.OWNER_LINE_USER_ID, userId, request.redirectUri)) {
+        console.log('callback: redirect is for the owner', maskUserId(userId));
+        return page('この AI アプリにはつなげません', '<p>Claude か Muse からつないでください。</p>', 403);
       }
       console.log('callback: authorized', maskUserId(userId), new URL(request.redirectUri).host);
       const { redirectTo } = await oauth.completeAuthorization({
