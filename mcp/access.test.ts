@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowedRedirect, isOwner, maskUserId } from './access';
+import { allowedRedirect, isAllowedUser, maskUserId } from './access';
 
 const GEMINI_OWNER = 'https://oauth-redirect.googleusercontent.com/r/owner-connector-id';
 
@@ -25,16 +25,23 @@ describe('allowedRedirect', () => {
   });
 });
 
-describe('isOwner', () => {
-  it('持ち主の userId だけ。設定がなければだれも通さない', () => {
-    expect(isOwner('Uowner', 'Uowner')).toBe(true);
-    expect(isOwner('Uowner', 'Uother')).toBe(false);
-    expect(isOwner(undefined, 'Uowner')).toBe(false);
-    expect(isOwner('', '')).toBe(false);
+describe('isAllowedUser', () => {
+  it('許可した userId だけ。設定がなければだれも通さない', () => {
+    expect(isAllowedUser('Uowner', 'Uowner')).toBe(true);
+    expect(isAllowedUser('Uowner', 'Uother')).toBe(false);
+    expect(isAllowedUser(undefined, 'Uowner')).toBe(false);
+    expect(isAllowedUser('', '')).toBe(false);
+  });
+  it('カンマで区切って何人か入れられる', () => {
+    expect(isAllowedUser('Uowner,Uinvited', 'Uowner')).toBe(true);
+    expect(isAllowedUser('Uowner,Uinvited', 'Uinvited')).toBe(true);
+    expect(isAllowedUser('Uowner,Uinvited', 'Uother')).toBe(false);
+    expect(isAllowedUser('Uowner,Uinvited', 'Uowner,Uinvited')).toBe(false);
+    expect(isAllowedUser('Uowner,,', '')).toBe(false);
   });
   it('シークレットに付いた空白や改行は無視する', () => {
-    expect(isOwner('Uowner\n', 'Uowner')).toBe(true);
-    expect(isOwner('  ', '')).toBe(false);
+    expect(isAllowedUser(' Uowner , Uinvited\n', 'Uinvited')).toBe(true);
+    expect(isAllowedUser('  ', '')).toBe(false);
   });
 });
 

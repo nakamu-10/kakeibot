@@ -25,11 +25,13 @@ export function allowedRedirect(redirectUri: string, extraRedirects = ''): boole
     .some((s) => s !== '' && s === redirectUri);
 }
 
-/** 家計簿の持ち主の LINE userId だけを通す。設定がなければだれも通さない */
-export function isOwner(ownerUserId: string | undefined, userId: string): boolean {
-  // シークレットを入れるときに付いた空白や改行で、持ち主まで締め出さないように
-  const owner = ownerUserId?.trim();
-  return !!owner && userId === owner;
+/** 許可した LINE userId（カンマ区切り）だけを通す。設定がなければだれも通さない（ADR 0028） */
+export function isAllowedUser(allowedUserIds: string | undefined, userId: string): boolean {
+  // シークレットを入れるときに付いた空白や改行で、本人まで締め出さないように
+  return (allowedUserIds ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .some((s) => s !== '' && s === userId);
 }
 
 /** ログに出す userId。だれのログインかを見分けられるだけ残し、全部は出さない */
