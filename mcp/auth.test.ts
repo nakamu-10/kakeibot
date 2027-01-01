@@ -19,12 +19,14 @@ const { handleAuth } = await import('./auth');
 const { AuthorizationError } = await import('@cloudflare/workers-oauth-provider');
 
 const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
+const GEMINI_OWNER = 'https://oauth-redirect.googleusercontent.com/r/owner';
 
 /** LINE ログインから戻ってきたところ。LINE への fetch は、userId を返す偽物にする */
 function callback(redirectUri: string, lineUser: string, query = '?code=c&state=s') {
   const completeAuthorization = vi.fn(() => Promise.resolve({ redirectTo: `${redirectUri}?code=ok` }));
   const env = {
-    OWNER_LINE_USER_ID: 'Uowner',
+    OWNER_LINE_USER_ID: 'Uowner,Uinvited',
+    EXTRA_REDIRECT_URIS: GEMINI_OWNER,
     LOGIN_CHANNEL_ID: '1',
     LOGIN_CHANNEL_SECRET: 's',
     PUBLIC_URL: 'https://mcp.example',
@@ -89,6 +91,20 @@ describe('/callback', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('Location')).toBe(`${CLAUDE}?code=ok`);
     expect(c.completeAuthorization).toHaveBeenCalledOnce();
+  });
+});
+
+describe('/callback で招待した人', () => {
+  it('Claude にはトークンを出し、持ち主の Gemini の戻り先には出さない', async () => {
+    const claude = callback(CLAUDE, 'Uinvited');
+    expect((await claude.run()).status).toBe(302);
+    expect(claude.completeAuthorization).toHaveBeenCalledOnce();
+
+    const gemini = callback(GEMINI_OWNER, 'Uinvited');
+    const res = await gemini.run();
+    expect(res.status).toBe(403);
+    expect(res.headers.get('Location')).toBeNull();
+    expect(gemini.completeAuthorization).not.toHaveBeenCalled();
   });
 });
 

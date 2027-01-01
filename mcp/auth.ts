@@ -1,5 +1,5 @@
 import { AuthorizationError, CimdFetchError, authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider';
-import { allowedRedirect, isOwner, maskUserId } from './access';
+import { allowedRedirect, canUseRedirect, isAllowedUser, maskUserId, splitUserIds } from './access';
 import { codeChallenge, consentPage, escape, page, randomVerifier } from './consent';
 import type { McpEnv } from './env';
 
@@ -10,7 +10,7 @@ const LINE_VERIFY = 'https://api.line.me/oauth2/v2.1/verify';
 /**
  * AI アプリ（Claude など）からの接続を許可する画面と、LINE ログイン。
  * GET /authorize で許可の画面を出し、POST /authorize で許可されたら LINE ログインへ。
- * /callback で LINE から戻り、LINE の userId を家計簿の持ち主としてトークンを出す
+ * /callback で LINE から戻り、許可した LINE の userId ならトークンを出す
  */
 export async function handleAuth(req: Request, env: McpEnv): Promise<Response> {
   const url = new URL(req.url);
@@ -67,13 +67,19 @@ export async function handleAuth(req: Request, env: McpEnv): Promise<Response> {
       }
       const userId = await lineUserId(env, code, data.verifier);
       // AI アプリに返すと「接続できない」としか出ないので、ここで理由を見せる
-      if (!isOwner(env.OWNER_LINE_USER_ID, userId)) {
-        console.log('callback: not owner', maskUserId(userId), 'owner:', maskUserId(env.OWNER_LINE_USER_ID));
+      if (!isAllowedUser(env.OWNER_LINE_USER_ID, userId)) {
+        const allowed = splitUserIds(env.OWNER_LINE_USER_ID).map(maskUserId).join(' ') || '(なし)';
+        console.log('callback: user not allowed', maskUserId(userId), 'allowed:', allowed);
         return page(
           'この LINE アカウントでは使えません',
-          '<p>AI とつなげるのは、家計簿の持ち主の LINE アカウントだけです。ふだん家計簿ボットとトークしているアカウントでログインしてください。</p>',
+          '<p>AI とつなげるのは、許可された LINE アカウントだけです。ふだん家計簿ボットとトークしているアカウントでログインしてください。</p>',
           403,
         );
+      }
+      if (!canUseRedirect(env.OWNER_LINE_USER_ID, userId, request.redirectUri)) {
+        const owner = maskUserId(splitUserIds(env.OWNER_LINE_USER_ID)[0]);
+        console.log('callback: redirect is for the owner', maskUserId(userId), 'owner:', owner);
+        return page('この AI アプリにはつなげません', '<p>Claude か Muse からつないでください。</p>', 403);
       }
       console.log('callback: authorized', maskUserId(userId), new URL(request.redirectUri).host);
       const { redirectTo } = await oauth.completeAuthorization({

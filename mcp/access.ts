@@ -25,11 +25,22 @@ export function allowedRedirect(redirectUri: string, extraRedirects = ''): boole
     .some((s) => s !== '' && s === redirectUri);
 }
 
-/** 家計簿の持ち主の LINE userId だけを通す。設定がなければだれも通さない */
-export function isOwner(ownerUserId: string | undefined, userId: string): boolean {
-  // シークレットを入れるときに付いた空白や改行で、持ち主まで締め出さないように
-  const owner = ownerUserId?.trim();
-  return !!owner && userId === owner;
+/** 許可した LINE userId（カンマ区切り）だけを通す。設定がなければだれも通さない（ADR 0028） */
+export function isAllowedUser(allowedUserIds: string | undefined, userId: string): boolean {
+  return splitUserIds(allowedUserIds).includes(userId);
+}
+
+/**
+ * EXTRA_REDIRECT_URIS の戻り先は持ち主の分なので、持ち主（許可リストの先頭）だけが使える。
+ * ほかの人が使えると、その人の家計簿へのトークンが持ち主の Gemini に届く
+ */
+export function canUseRedirect(allowedUserIds: string | undefined, userId: string, redirectUri: string): boolean {
+  return FIXED_REDIRECTS.has(redirectUri) || userId === splitUserIds(allowedUserIds)[0];
+}
+
+/** 日本語入力の「、」や改行で区切っても、全員が締め出されないように */
+export function splitUserIds(userIds: string | undefined): string[] {
+  return (userIds ?? '').split(/[,、，\s]+/).filter((s) => s !== '');
 }
 
 /** ログに出す userId。だれのログインかを見分けられるだけ残し、全部は出さない */
