@@ -77,7 +77,8 @@ export async function handleAuth(req: Request, env: McpEnv): Promise<Response> {
         );
       }
       if (!canUseRedirect(env.OWNER_LINE_USER_ID, userId, request.redirectUri)) {
-        console.log('callback: redirect is for the owner', maskUserId(userId));
+        const owner = maskUserId(splitUserIds(env.OWNER_LINE_USER_ID)[0]);
+        console.log('callback: redirect is for the owner', maskUserId(userId), 'owner:', owner);
         return page('この AI アプリにはつなげません', '<p>Claude か Muse からつないでください。</p>', 403);
       }
       console.log('callback: authorized', maskUserId(userId), new URL(request.redirectUri).host);
